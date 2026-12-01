@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A vault: rounded safe body, brass combination dial, two feet. Kept inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- feet -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M37,76h8v5h-8z M63,76h8v5h-8z" />
+    <!-- body -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,30h32a8,8 0 0 1 8,8v30a8,8 0 0 1 -8,8h-32a8,8 0 0 1 -8,-8v-30a8,8 0 0 1 8,-8z" />
+    <!-- dial ring -->
+    <path
+        android:fillColor="#E6C36A"
+        android:pathData="M54,53m-14,0a14,14 0 1 1 28,0a14,14 0 1 1 -28,0" />
+    <path
+        android:fillColor="#0F5C63"
+        android:pathData="M54,53m-9.5,0a9.5,9.5 0 1 1 19,0a9.5,9.5 0 1 1 -19,0" />
+    <!-- dial centre + pointer -->
+    <path
+        android:fillColor="#E6C36A"
+        android:pathData="M54,53m-3,0a3,3 0 1 1 6,0a3,3 0 1 1 -6,0 M53,44h2v6h-2z" />
+</vector>

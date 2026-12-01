@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon silhouette (Android 13+): single colour, dial cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M37,76h8v5h-8z M63,76h8v5h-8z M38,30h32a8,8 0 0 1 8,8v30a8,8 0 0 1 -8,8h-32a8,8 0 0 1 -8,-8v-30a8,8 0 0 1 8,-8z M54,53m-12,0a12,12 0 1 1 24,0a12,12 0 1 1 -24,0" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M54,53m-3,0a3,3 0 1 1 6,0a3,3 0 1 1 -6,0" />
+</vector>

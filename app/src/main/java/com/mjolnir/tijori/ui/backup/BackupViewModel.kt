@@ -1,0 +1,194 @@
+package com.mjolnir.tijori.ui.backup
+
+import android.content.Intent
+import android.content.IntentSender
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mjolnir.tijori.data.remote.drive.BackupMeta
+import com.mjolnir.tijori.data.remote.drive.DriveAuth
+import com.mjolnir.tijori.data.remote.drive.DriveAuthorizer
+import com.mjolnir.tijori.data.remote.drive.DriveException
+import com.mjolnir.tijori.data.repository.BackupRepository
+import com.mjolnir.tijori.domain.repository.DocRepository
+import com.mjolnir.tijori.sync.SyncPrefs
+import com.mjolnir.tijori.sync.SyncScheduler
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.IOException
+import javax.inject.Inject
+
+enum class BackupPhase { NOT_SET_UP, NEEDS_NEW_PASSPHRASE, NEEDS_EXISTING_PASSPHRASE, READY }
+
+data class BackupUiState(
+    val phase: BackupPhase = BackupPhase.NOT_SET_UP,
+    val busy: Boolean = false,
+    val progress: String? = null,
+    val message: String? = null,
+    val error: String? = null,
+    val totalDocs: Int = 0,
+    val syncedDocs: Int = 0,
+    val consent: IntentSender? = null,
+)
+
+@HiltViewModel
+class BackupViewModel @Inject constructor(
+    private val authorizer: DriveAuthorizer,
+    private val backup: BackupRepository,
+    docs: DocRepository,
+    private val scheduler: SyncScheduler,
+    syncPrefs: SyncPrefs,
+) : ViewModel() {
+
+    val sync: StateFlow<SyncPrefs.Status> = syncPrefs.status
+
+    private val _state = MutableStateFlow(
+        BackupUiState(phase = if (backup.isSetUp) BackupPhase.READY else BackupPhase.NOT_SET_UP),
+    )
+    val state: StateFlow<BackupUiState> = _state.asStateFlow()
+
+    private var remoteMeta: BackupMeta? = null
+    private var pendingAction: (suspend (String) -> Unit)? = null
+
+    init {
+        viewModelScope.launch {
+            docs.observeDocuments().collect { list ->
+                _state.update { it.copy(totalDocs = list.size, syncedDocs = list.count { d -> d.synced }) }
+            }
+        }
+    }
+
+    fun startSetup() = withToken { token ->
+        val meta = backup.fetchRemoteMeta(token)
+        remoteMeta = meta
+        _state.update {
+            it.copy(phase = if (meta == null) BackupPhase.NEEDS_NEW_PASSPHRASE else BackupPhase.NEEDS_EXISTING_PASSPHRASE)
+        }
+    }
+
+    fun cancelPassphrase() = _state.update { it.copy(phase = BackupPhase.NOT_SET_UP, error = null) }
+
+    fun submitNewPassphrase(pass: String, confirm: String) {
+        when {
+            pass.length < MIN_PASSPHRASE -> fail("Use at least $MIN_PASSPHRASE characters")
+            pass != confirm -> fail("Passphrases don't match")
+            else -> withToken { token ->
+                backup.createBackup(token, pass)
+                _state.update { it.copy(phase = BackupPhase.READY, message = "Backup set up") }
+                uploadPending(token)
+                scheduler.ensurePeriodic()
+            }
+        }
+    }
+
+    fun submitExistingPassphrase(pass: String) = withToken { token ->
+        val meta = remoteMeta ?: backup.fetchRemoteMeta(token) ?: error("Backup not found")
+        if (backup.unlockExisting(meta, pass)) {
+            _state.update { it.copy(phase = BackupPhase.READY, message = "Backup unlocked") }
+            // New phone / reinstall: bring the documents back first, then upload anything local.
+            restore(token)
+            uploadPending(token)
+            scheduler.ensurePeriodic()
+        } else {
+            fail("Wrong passphrase")
+        }
+    }
+
+    fun backupNow() = withToken { token ->
+        backup.syncPendingDeletions(token)
+        uploadPending(token)
+    }
+
+    fun restoreFromDrive() = withToken { token -> restore(token) }
+
+    private suspend fun restore(token: String) {
+        val r = backup.restoreMissing(token) { done, total ->
+            _state.update { it.copy(progress = if (total > 0) "Restoring $done of $total…" else null) }
+        }
+        _state.update {
+            it.copy(
+                progress = null,
+                message = when {
+                    r.failed > 0 -> "${r.restored} restored, ${r.failed} could not be restored"
+                    r.restored == 0 -> "Nothing to restore: this phone already has every backed-up document"
+                    else -> "${r.restored} document(s) restored"
+                },
+            )
+        }
+    }
+
+    private suspend fun uploadPending(token: String) {
+        val r = backup.backupAllPending(token) { done, total ->
+            _state.update { it.copy(progress = if (total > 0) "Uploading $done of $total…" else null) }
+        }
+        _state.update {
+            it.copy(
+                progress = null,
+                message = when {
+                    r.failed > 0 -> "${r.uploaded} uploaded, ${r.failed} failed. Try again."
+                    r.uploaded == 0 -> "Everything is already backed up"
+                    else -> "${r.uploaded} document(s) backed up"
+                },
+            )
+        }
+    }
+
+    // ---- authorization plumbing ----
+
+    private fun withToken(action: suspend (String) -> Unit) {
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, error = null, message = null) }
+        viewModelScope.launch {
+            when (val a = authorizer.authorize()) {
+                is DriveAuth.Token -> run(a.accessToken, action)
+                is DriveAuth.NeedsConsent -> {
+                    pendingAction = action
+                    _state.update { it.copy(consent = a.intentSender) }
+                }
+                is DriveAuth.Failure -> _state.update { it.copy(busy = false, error = a.message) }
+            }
+        }
+    }
+
+    fun consentLaunched() = _state.update { it.copy(consent = null) }
+
+    fun onConsentResult(data: Intent?) {
+        val action = pendingAction
+        pendingAction = null
+        val token = authorizer.tokenFromConsentResult(data)
+        if (token == null || action == null) {
+            _state.update { it.copy(busy = false, error = "Drive access was not granted") }
+        } else {
+            viewModelScope.launch { run(token, action) }
+        }
+    }
+
+    private suspend fun run(token: String, action: suspend (String) -> Unit) {
+        try {
+            action(token)
+        } catch (e: DriveException) {
+            fail(
+                when (e.code) {
+                    401 -> "Google session expired. Please try again."
+                    403 -> "Drive denied access. Is the Drive API enabled for this project?"
+                    else -> "Drive error (${e.code})"
+                },
+            )
+        } catch (e: IOException) {
+            fail("Network problem. Check your connection and try again.")
+        } catch (e: Exception) {
+            fail(e.message ?: "Something went wrong")
+        } finally {
+            _state.update { it.copy(busy = false) }
+        }
+    }
+
+    private fun fail(message: String) = _state.update { it.copy(error = message, busy = false) }
+
+    private companion object {
+        const val MIN_PASSPHRASE = 10
+    }
+}
