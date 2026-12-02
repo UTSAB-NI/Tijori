@@ -97,7 +97,7 @@ fun EntryEditorScreen(
     /** Initial category/owner for a new entry; ignored when editing. */
     preset: EditorPreset = EditorPreset(),
     viewModel: EntryEditorViewModel = hiltViewModel<EntryEditorViewModel, EntryEditorViewModel.Factory>(
-        key = entryId ?: "$NEW_ENTRY_KEY:${preset.categoryId}:${preset.ownerId}",
+        key = entryId ?: "$NEW_ENTRY_KEY:${preset.categoryId}:${preset.ownerId}:${preset.folderId}",
         creationCallback = { it.create(entryId, preset) },
     ),
 ) {

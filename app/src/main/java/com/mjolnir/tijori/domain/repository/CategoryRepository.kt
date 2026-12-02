@@ -7,10 +7,23 @@ import kotlinx.coroutines.flow.Flow
 interface CategoryRepository {
     /** All categories including hidden ones, ordered by sortOrder. */
     fun observeAll(): Flow<List<Category>>
-    suspend fun create(name: String, iconKey: String, colorKey: String, keepsOne: Boolean): Category?
+    suspend fun create(
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        keepsOne: Boolean,
+        groupByFolder: Boolean = false,
+    ): Category?
     /** Backup restore: inserts the category only if its id is absent (local wins). Returns whether inserted. */
     suspend fun restore(category: Category): Boolean
-    suspend fun update(id: String, name: String, iconKey: String, colorKey: String, keepsOne: Boolean)
+    suspend fun update(
+        id: String,
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        keepsOne: Boolean,
+        groupByFolder: Boolean = false,
+    )
     suspend fun setHidden(id: String, hidden: Boolean)
 
     /** Puts the visible categories [visibleOrder] in that order; hidden ones keep their slots. */

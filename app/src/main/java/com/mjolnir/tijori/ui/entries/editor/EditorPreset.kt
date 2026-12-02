@@ -4,7 +4,11 @@ import com.mjolnir.tijori.domain.model.Category
 import com.mjolnir.tijori.domain.model.Person
 
 /** Optional initial category and owner for a NEW entry (from the category/owner screens). Null = normal default. */
-data class EditorPreset(val categoryId: String? = null, val ownerId: String? = null)
+data class EditorPreset(
+    val categoryId: String? = null,
+    val ownerId: String? = null,
+    val folderId: String? = null,
+)
 
 /** The category and owner a new entry starts with. */
 data class InitialSelection(val ownerId: String, val categoryId: String)

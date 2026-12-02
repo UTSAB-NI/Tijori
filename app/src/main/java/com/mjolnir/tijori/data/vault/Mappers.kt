@@ -27,6 +27,7 @@ internal fun CategoryEntity.toDomain() = Category(
     isFallback = isFallback,
     hidden = hidden,
     sortOrder = sortOrder,
+    groupByFolder = groupByFolder,
 )
 
 internal fun FolderEntity.toDomain() = Folder(id = id, name = name)

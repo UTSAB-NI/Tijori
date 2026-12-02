@@ -35,6 +35,7 @@ class CategoryRepositoryImpl @Inject constructor(
         iconKey: String,
         colorKey: String,
         keepsOne: Boolean,
+        groupByFolder: Boolean,
     ): Category? = db.withTransaction {
         val check = NameRules.validate(name, categoryDao.getAll().map { it.name })
         if (check !is NameCheck.Valid) return@withTransaction null
@@ -44,6 +45,7 @@ class CategoryRepositoryImpl @Inject constructor(
             iconKey = iconKey,
             colorKey = colorKey,
             keepsOne = keepsOne,
+            groupByFolder = groupByFolder,
             isDefault = false,
             isFallback = false,
             hidden = false,
@@ -67,17 +69,25 @@ class CategoryRepositoryImpl @Inject constructor(
                 isFallback = category.isFallback,
                 hidden = category.hidden,
                 sortOrder = category.sortOrder,
+                groupByFolder = category.groupByFolder,
             ),
         )
         true
     }
 
-    override suspend fun update(id: String, name: String, iconKey: String, colorKey: String, keepsOne: Boolean) {
+    override suspend fun update(
+        id: String,
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        keepsOne: Boolean,
+        groupByFolder: Boolean,
+    ) {
         db.withTransaction {
             val current = categoryDao.getById(id) ?: return@withTransaction
             val check = NameRules.validate(name, categoryDao.getAll().map { it.name }, ignoring = current.name)
             if (check !is NameCheck.Valid) return@withTransaction
-            categoryDao.update(id, check.name, iconKey, colorKey, keepsOne)
+            categoryDao.update(id, check.name, iconKey, colorKey, keepsOne, groupByFolder)
             dirty.markDirty()
         }
     }

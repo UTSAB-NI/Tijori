@@ -16,6 +16,7 @@ import com.mjolnir.tijori.ui.entries.detail.EntryDetailScreen
 import com.mjolnir.tijori.ui.entries.editor.EditorPreset
 import com.mjolnir.tijori.ui.entries.editor.EntryEditorScreen
 import com.mjolnir.tijori.ui.entries.home.EntriesHomeScreen
+import com.mjolnir.tijori.ui.entries.owner.NO_FOLDER_KEY
 import com.mjolnir.tijori.ui.entries.owner.OwnerScreen
 import com.mjolnir.tijori.ui.entries.person.PersonScreen
 import com.mjolnir.tijori.ui.motion.LocalSharedTransitionScope
@@ -91,9 +92,14 @@ fun TijoriNavHost(showAuthIntro: Boolean = false) {
                         OwnerScreen(
                             categoryId = key.categoryId,
                             ownerId = key.ownerId,
+                            folderKey = key.folderKey,
                             onBack = { backStack.removeLastOrNull() },
                             onEntryClick = { backStack.add(EntryDetailRoute(it)) },
-                            onAddClick = { backStack.add(AddRoute(key.categoryId, key.ownerId)) },
+                            onFolderClick = { backStack.add(OwnerRoute(key.categoryId, key.ownerId, it)) },
+                            onAddClick = {
+                                val folderId = key.folderKey?.takeIf { it != NO_FOLDER_KEY }
+                                backStack.add(AddRoute(key.categoryId, key.ownerId, folderId))
+                            },
                         )
                     }
                     entry<EntryDetailRoute>(metadata = sharedElementTransitions) { key ->
@@ -125,7 +131,7 @@ fun TijoriNavHost(showAuthIntro: Boolean = false) {
                         EntryEditorScreen(
                             entryId = null,
                             onDone = { backStack.removeLastOrNull() },
-                            preset = EditorPreset(key.categoryId, key.ownerId),
+                            preset = EditorPreset(key.categoryId, key.ownerId, key.folderId),
                         )
                     }
                 },

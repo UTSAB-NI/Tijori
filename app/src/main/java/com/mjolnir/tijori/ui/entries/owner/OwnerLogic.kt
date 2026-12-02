@@ -3,6 +3,8 @@ package com.mjolnir.tijori.ui.entries.owner
 import androidx.compose.runtime.Immutable
 import com.mjolnir.tijori.domain.model.EntrySummary
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
+import com.mjolnir.tijori.ui.entries.shared.isExpired
+import com.mjolnir.tijori.ui.entries.shared.isExpiringSoon
 import com.mjolnir.tijori.ui.entries.shared.toRowUi
 import java.time.LocalDate
 
@@ -15,7 +17,65 @@ data class OwnerListing(
     val folderChips: List<FolderChip>,
     val selectedFolderId: String?,
     val rows: List<EntryRowUi>,
+    /** Folder cards of a folder-grouped category (top level, active mode); empty otherwise. */
+    val folderGroups: List<FolderGroup> = emptyList(),
+    /** True when [folderGroups] is what the screen shows instead of [rows]. */
+    val grouped: Boolean = false,
 )
+
+/** Folder-route key of the documents that have no folder. */
+const val NO_FOLDER_KEY = "__none"
+
+/** One folder card on the owner screen. [key] is the folder id or [NO_FOLDER_KEY]. */
+@Immutable
+data class FolderGroup(
+    val key: String,
+    val name: String,
+    val count: Int,
+    val expiringCount: Int,
+    val expiredCount: Int,
+)
+
+/** Folder cards for [entries] (active ones): named folders by name, then "No folder" when there are loose documents. */
+fun folderGroups(entries: List<EntrySummary>, today: LocalDate): List<FolderGroup> {
+    fun group(key: String, name: String, own: List<EntrySummary>) = FolderGroup(
+        key = key,
+        name = name,
+        count = own.size,
+        expiringCount = own.count { isExpiringSoon(today, it.entry.expiryDate) },
+        expiredCount = own.count { isExpired(today, it.entry.expiryDate) },
+    )
+    val named = entries.filter { it.entry.folderId != null }
+        .groupBy { it.entry.folderId!! }
+        .map { (id, own) -> group(id, own.first().folderName.orEmpty(), own) }
+        .sortedBy { it.name.lowercase() }
+    val loose = entries.filter { it.entry.folderId == null }
+    return if (loose.isEmpty()) named else named + group(NO_FOLDER_KEY, "No folder", loose)
+}
+
+/** The entries of one folder route ([NO_FOLDER_KEY] means the folderless ones). */
+fun inFolder(entries: List<EntrySummary>, folderKey: String): List<EntrySummary> =
+    if (folderKey == NO_FOLDER_KEY) entries.filter { it.entry.folderId == null }
+    else entries.filter { it.entry.folderId == folderKey }
+
+/**
+ * What the owner screen shows. [folderKey] set: only that folder's documents (no chips). Otherwise a
+ * [groupByFolder] category shows folder cards in active mode, and everything else the flat list with chips.
+ */
+fun ownerView(
+    entries: List<EntrySummary>,
+    selectedFolderId: String?,
+    today: LocalDate,
+    folderKey: String?,
+    groupByFolder: Boolean,
+    archived: Boolean,
+): OwnerListing = when {
+    folderKey != null ->
+        OwnerListing(emptyList(), null, inFolder(entries, folderKey).map { it.toRowUi(today) })
+    groupByFolder && !archived ->
+        OwnerListing(emptyList(), null, emptyList(), folderGroups(entries, today), grouped = true)
+    else -> ownerListing(entries, selectedFolderId, today)
+}
 
 /** Distinct folders used by [entries], sorted by name. Folderless entries add no chip. */
 fun folderChips(entries: List<EntrySummary>): List<FolderChip> =

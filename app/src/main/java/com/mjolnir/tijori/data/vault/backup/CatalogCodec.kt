@@ -82,7 +82,7 @@ object CatalogCodec {
         categories = categories.map {
             CatalogCategory(
                 it.id, it.name, it.iconKey, it.colorKey, it.keepsOne,
-                it.isDefault, it.isFallback, it.hidden, it.sortOrder,
+                it.isDefault, it.isFallback, it.hidden, it.sortOrder, it.groupByFolder,
             )
         },
         folders = folders.map { CatalogFolder(it.id, it.name) },
@@ -131,7 +131,7 @@ object CatalogCodec {
             categories = categories.map {
                 Category(
                     it.id, it.name, it.iconKey, it.colorKey, it.keepsOne,
-                    it.isDefault, it.isFallback, it.hidden, it.sortOrder,
+                    it.isDefault, it.isFallback, it.hidden, it.sortOrder, it.groupByFolder,
                 )
             },
             folders = folders.map { Folder(it.id, it.name) },

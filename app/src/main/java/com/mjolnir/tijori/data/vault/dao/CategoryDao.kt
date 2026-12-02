@@ -22,9 +22,16 @@ interface CategoryDao {
 
     @Query(
         "UPDATE categories SET name = :name, iconKey = :iconKey, colorKey = :colorKey, " +
-            "keepsOne = :keepsOne WHERE id = :id",
+            "keepsOne = :keepsOne, groupByFolder = :groupByFolder WHERE id = :id",
     )
-    suspend fun update(id: String, name: String, iconKey: String, colorKey: String, keepsOne: Boolean)
+    suspend fun update(
+        id: String,
+        name: String,
+        iconKey: String,
+        colorKey: String,
+        keepsOne: Boolean,
+        groupByFolder: Boolean,
+    )
 
     @Query("UPDATE categories SET hidden = :hidden WHERE id = :id")
     suspend fun setHidden(id: String, hidden: Boolean)

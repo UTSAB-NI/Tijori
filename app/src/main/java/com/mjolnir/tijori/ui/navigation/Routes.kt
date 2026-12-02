@@ -12,7 +12,11 @@ data object HomeRoute : NavKey
 
 /** New entry; [categoryId] and [ownerId] optionally preset the editor (new entries only). */
 @Serializable
-data class AddRoute(val categoryId: String? = null, val ownerId: String? = null) : NavKey
+data class AddRoute(
+    val categoryId: String? = null,
+    val ownerId: String? = null,
+    val folderId: String? = null,
+) : NavKey
 
 /** The owner step of a category: who has documents in it. */
 @Serializable
@@ -24,7 +28,12 @@ data class PersonRoute(val personId: String) : NavKey
 
 /** The documents of one owner in one category. */
 @Serializable
-data class OwnerRoute(val categoryId: String, val ownerId: String) : NavKey
+data class OwnerRoute(
+    val categoryId: String,
+    val ownerId: String,
+    /** Set (folder id, or "__none") when drilling into one folder of a folder-grouped category. */
+    val folderKey: String? = null,
+) : NavKey
 
 @Serializable
 data class EntryDetailRoute(val entryId: String) : NavKey

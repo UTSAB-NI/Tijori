@@ -97,7 +97,14 @@ class EntryEditorViewModel @AssistedInject constructor(
         val people = personRepository.observeAll().first { it.isNotEmpty() }
         val cats = categoryRepository.observeAll().first { it.isNotEmpty() }
         val initial = resolveInitialSelection(people, cats, prefs.lastOwnerId.value, preset)
-        _state.update { it.copy(isLoading = false, ownerId = initial.ownerId, categoryId = initial.categoryId) }
+        _state.update {
+            it.copy(
+                isLoading = false,
+                ownerId = initial.ownerId,
+                categoryId = initial.categoryId,
+                folderId = preset.folderId,
+            )
+        }
     }
 
     private suspend fun loadExisting(id: String) {

@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 
 /** Which category and owner an owner screen shows. */
-data class OwnerTarget(val categoryId: String, val ownerId: String)
+data class OwnerTarget(val categoryId: String, val ownerId: String, val folderKey: String? = null)
 
 /**
  * Owner screen state. [archived] is the mode the [listing] was loaded for, so the chip never runs ahead of the
@@ -37,6 +37,8 @@ data class OwnerUiState(
     val loaded: Boolean = false,
     val ownerName: String? = null,
     val categoryName: String? = null,
+    /** Name of the folder this screen is scoped to, or null when it is not folder-scoped. */
+    val folderName: String? = null,
     val archived: Boolean = false,
     val listing: OwnerListing = OwnerListing(emptyList(), null, emptyList()),
 )
@@ -78,7 +80,18 @@ class OwnerViewModel @AssistedInject constructor(
             ownerName = people.firstOrNull { it.id == target.ownerId }?.name,
             categoryName = categories.firstOrNull { it.id == target.categoryId }?.name,
             archived = archived,
-            listing = ownerListing(summaries, folder, LocalDate.now()),
+            folderName = target.folderKey?.let { key ->
+                if (key == NO_FOLDER_KEY) "No folder"
+                else summaries.firstOrNull { it.entry.folderId == key }?.folderName ?: "Folder"
+            },
+            listing = ownerView(
+                entries = summaries,
+                selectedFolderId = folder,
+                today = LocalDate.now(),
+                folderKey = target.folderKey,
+                groupByFolder = categories.firstOrNull { it.id == target.categoryId }?.groupByFolder == true,
+                archived = archived,
+            ),
         )
     }.distinctUntilChanged()
         .flowOn(Dispatchers.Default)

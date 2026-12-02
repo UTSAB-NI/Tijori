@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.data.vault.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -14,4 +15,6 @@ data class CategoryEntity(
     val isFallback: Boolean,
     val hidden: Boolean,
     val sortOrder: Int,
+    /** Owner screen shows folders as a step before the documents. */
+    @ColumnInfo(defaultValue = "0") val groupByFolder: Boolean = false,
 )

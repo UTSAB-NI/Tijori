@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mjolnir.tijori.data.vault.dao.CategoryDao
 import com.mjolnir.tijori.data.vault.dao.EntryDao
@@ -29,7 +30,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         EntryFileEntity::class,
         PendingDeletionEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class VaultDatabase : RoomDatabase() {
@@ -50,6 +51,14 @@ abstract class VaultDatabase : RoomDatabase() {
         const val CATEGORY_MEDICAL = "cat_medical"
         const val CATEGORY_FINANCIAL = "cat_financial"
         const val CATEGORY_OTHER = "cat_other"
+
+        /** v2: categories can show folders as a step on the owner screen; Financial starts grouped. */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE categories ADD COLUMN groupByFolder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE categories SET groupByFolder = 1 WHERE id = '$CATEGORY_FINANCIAL'")
+            }
+        }
 
         private val nativeLoaded: Boolean by lazy {
             // sqlcipher-android does not load its native library itself (see docs/entries/proofs.md).
@@ -73,6 +82,7 @@ abstract class VaultDatabase : RoomDatabase() {
             return Room.databaseBuilder(context.applicationContext, VaultDatabase::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(key, null, wal))
                 .setJournalMode(if (wal) JournalMode.WRITE_AHEAD_LOGGING else JournalMode.TRUNCATE)
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(VaultCallback)
                 .build()
         }
@@ -97,20 +107,20 @@ private fun seedDefaults(db: SupportSQLiteDatabase) {
         "INSERT INTO persons (id, name, isMe, sortOrder, createdAt) VALUES (?, ?, 1, 0, ?)",
         arrayOf<Any>(VaultDatabase.ME_ID, "Me", now),
     )
-    // id, name, iconKey, colorKey, keepsOne, isFallback
+    // id, name, iconKey, colorKey, keepsOne, isFallback, groupByFolder
     val defaults = listOf(
-        arrayOf<Any>(VaultDatabase.CATEGORY_LICENSE, "License", "person", "primary_container", 1, 0),
-        arrayOf<Any>(VaultDatabase.CATEGORY_CITIZENSHIP, "Citizenship", "home", "tertiary_container", 1, 0),
-        arrayOf<Any>(VaultDatabase.CATEGORY_ID, "ID", "face", "secondary_container", 1, 0),
-        arrayOf<Any>(VaultDatabase.CATEGORY_MEDICAL, "Medical", "favorite", "error_container", 0, 0),
-        arrayOf<Any>(VaultDatabase.CATEGORY_FINANCIAL, "Financial", "shopping_cart", "primary_tonal", 0, 0),
-        arrayOf<Any>(VaultDatabase.CATEGORY_OTHER, "Other", "info", "surface_variant", 0, 1),
+        arrayOf<Any>(VaultDatabase.CATEGORY_LICENSE, "License", "person", "primary_container", 1, 0, 0),
+        arrayOf<Any>(VaultDatabase.CATEGORY_CITIZENSHIP, "Citizenship", "home", "tertiary_container", 1, 0, 0),
+        arrayOf<Any>(VaultDatabase.CATEGORY_ID, "ID", "face", "secondary_container", 1, 0, 0),
+        arrayOf<Any>(VaultDatabase.CATEGORY_MEDICAL, "Medical", "favorite", "error_container", 0, 0, 0),
+        arrayOf<Any>(VaultDatabase.CATEGORY_FINANCIAL, "Financial", "shopping_cart", "primary_tonal", 0, 0, 1),
+        arrayOf<Any>(VaultDatabase.CATEGORY_OTHER, "Other", "info", "surface_variant", 0, 1, 0),
     )
     defaults.forEachIndexed { index, row ->
         db.execSQL(
             "INSERT INTO categories (id, name, iconKey, colorKey, keepsOne, isDefault, " +
-                "isFallback, hidden, sortOrder) VALUES (?, ?, ?, ?, ?, 1, ?, 0, ?)",
-            arrayOf(row[0], row[1], row[2], row[3], row[4], row[5], index),
+                "isFallback, hidden, sortOrder, groupByFolder) VALUES (?, ?, ?, ?, ?, 1, ?, 0, ?, ?)",
+            arrayOf(row[0], row[1], row[2], row[3], row[4], row[5], index, row[6]),
         )
     }
 }

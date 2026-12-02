@@ -49,6 +49,7 @@ data class CatalogCategory(
     val isFallback: Boolean,
     val hidden: Boolean,
     val sortOrder: Int,
+    val groupByFolder: Boolean = false,
 )
 
 @Serializable

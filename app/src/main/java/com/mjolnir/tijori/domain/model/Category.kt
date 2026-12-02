@@ -10,6 +10,8 @@ data class Category(
     val isFallback: Boolean,
     val hidden: Boolean,
     val sortOrder: Int,
+    /** The owner screen of this category shows folders as a step before the documents. */
+    val groupByFolder: Boolean = false,
 )
 
 sealed interface DeleteCategoryResult {

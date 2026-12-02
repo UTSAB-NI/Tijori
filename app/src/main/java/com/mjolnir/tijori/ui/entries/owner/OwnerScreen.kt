@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -20,7 +21,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import com.mjolnir.tijori.ui.components.FolderIcon
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,15 +38,21 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mjolnir.tijori.ui.components.BackNavigationIcon
+import com.mjolnir.tijori.ui.components.IconChip
 import com.mjolnir.tijori.ui.components.StatusMessage
 import com.mjolnir.tijori.ui.components.TijoriTopBar
+import com.mjolnir.tijori.ui.components.VaultCard
 import com.mjolnir.tijori.ui.entries.shared.EntryRow
 import com.mjolnir.tijori.ui.entries.shared.EntryRowStyle
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
+import com.mjolnir.tijori.ui.entries.shared.countLabel
+import com.mjolnir.tijori.ui.entries.shared.ExpiryBadges
 import com.mjolnir.tijori.ui.entries.shared.fabClearance
 import com.mjolnir.tijori.ui.motion.FabSharedKey
 import com.mjolnir.tijori.ui.motion.TijoriMotion
@@ -63,22 +72,31 @@ private sealed interface OwnerBody {
         val selectedFolderId: String?,
         val archived: Boolean,
         val rows: List<EntryRowUi>,
+        val folderGroups: List<FolderGroup>,
+        val grouped: Boolean,
+        val showFolderChips: Boolean,
     ) : OwnerBody
 }
 
-/** The documents of one owner in one category, with folder chips and an Archived toggle. */
+/**
+ * One owner in one category. Depending on the category it lists the documents (with folder chips), or folder
+ * cards that open [folderKey]-scoped copies of this screen with that folder's documents. All variants have an
+ * Archived toggle.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OwnerScreen(
     categoryId: String,
     ownerId: String,
+    folderKey: String?,
     onBack: () -> Unit,
     onEntryClick: (String) -> Unit,
+    onFolderClick: (String) -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: OwnerViewModel = hiltViewModel<OwnerViewModel, OwnerViewModel.Factory>(
-        key = "$categoryId:$ownerId",
-        creationCallback = { it.create(OwnerTarget(categoryId, ownerId)) },
+        key = "$categoryId:$ownerId:$folderKey",
+        creationCallback = { it.create(OwnerTarget(categoryId, ownerId, folderKey)) },
     ),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -87,8 +105,17 @@ fun OwnerScreen(
         val listing = state.listing
         when {
             !state.loaded -> OwnerBody.Loading
-            !state.archived && listing.rows.isEmpty() && listing.selectedFolderId == null -> OwnerBody.Empty
-            else -> OwnerBody.Documents(listing.folderChips, listing.selectedFolderId, state.archived, listing.rows)
+            !state.archived && listing.rows.isEmpty() && listing.folderGroups.isEmpty() &&
+                listing.selectedFolderId == null -> OwnerBody.Empty
+            else -> OwnerBody.Documents(
+                chips = listing.folderChips,
+                selectedFolderId = listing.selectedFolderId,
+                archived = state.archived,
+                rows = listing.rows,
+                folderGroups = listing.folderGroups,
+                grouped = listing.grouped,
+                showFolderChips = folderKey == null && !listing.grouped,
+            )
         }
     }
 
@@ -100,9 +127,9 @@ fun OwnerScreen(
                 title = {
                     Column {
                         Text(state.ownerName ?: "Documents", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        state.categoryName?.let {
+                        state.categoryName?.let { category ->
                             Text(
-                                it,
+                                if (state.folderName != null) "$category \u00B7 ${state.folderName}" else category,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -142,6 +169,7 @@ fun OwnerScreen(
                 OwnerBody.Empty -> Column(Modifier.fillMaxSize()) {
                     FilterRow(
                         chips = emptyList(),
+                        showFolderChips = folderKey == null,
                         selectedFolderId = null,
                         archived = false,
                         onFolderChange = viewModel::onFolderChange,
@@ -164,12 +192,15 @@ fun OwnerScreen(
                 is OwnerBody.Documents -> Column(Modifier.fillMaxSize()) {
                     FilterRow(
                         chips = target.chips,
+                        showFolderChips = target.showFolderChips,
                         selectedFolderId = target.selectedFolderId,
                         archived = target.archived,
                         onFolderChange = viewModel::onFolderChange,
                         onArchivedChange = viewModel::onArchivedChange,
                     )
-                    if (target.rows.isEmpty()) {
+                    if (target.grouped) {
+                        FolderList(groups = target.folderGroups, onFolderClick = onFolderClick)
+                    } else if (target.rows.isEmpty()) {
                         StatusMessage(
                             icon = Icons.Filled.Lock,
                             title = "No archived documents",
@@ -187,6 +218,7 @@ fun OwnerScreen(
 @Composable
 private fun FilterRow(
     chips: List<FolderChip>,
+    showFolderChips: Boolean,
     selectedFolderId: String?,
     archived: Boolean,
     onFolderChange: (String?) -> Unit,
@@ -199,17 +231,19 @@ private fun FilterRow(
             .padding(horizontal = spacing.lg, vertical = spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        FilterChip(
-            selected = selectedFolderId == null,
-            onClick = { onFolderChange(null) },
-            label = { Text("All") },
-        )
-        chips.forEach { chip ->
+        if (showFolderChips) {
             FilterChip(
-                selected = selectedFolderId == chip.id,
-                onClick = { onFolderChange(chip.id) },
-                label = { Text(chip.name) },
+                selected = selectedFolderId == null,
+                onClick = { onFolderChange(null) },
+                label = { Text("All") },
             )
+            chips.forEach { chip ->
+                FilterChip(
+                    selected = selectedFolderId == chip.id,
+                    onClick = { onFolderChange(chip.id) },
+                    label = { Text(chip.name) },
+                )
+            }
         }
         FilterChip(
             selected = archived,
@@ -247,6 +281,66 @@ private fun DocumentList(rows: List<EntryRowUi>, onEntryClick: (String) -> Unit)
         }
         item(key = "bottom-inset", contentType = "inset") {
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+        }
+    }
+}
+
+@Composable
+private fun FolderList(groups: List<FolderGroup>, onFolderClick: (String) -> Unit) {
+    val spacing = TijoriTheme.spacing
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = spacing.lg,
+            top = spacing.sm,
+            end = spacing.lg,
+            bottom = fabClearance(),
+        ),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        items(groups, key = { it.key }, contentType = { "folder" }) { group ->
+            val onClick = remember(group.key, onFolderClick) { { onFolderClick(group.key) } }
+            FolderCard(
+                group = group,
+                onClick = onClick,
+                modifier = Modifier.animateItem(
+                    fadeInSpec = TijoriMotion.effects(),
+                    placementSpec = TijoriMotion.spatial(),
+                    fadeOutSpec = TijoriMotion.effects(),
+                ),
+            )
+        }
+        item(key = "bottom-inset", contentType = "inset") {
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+        }
+    }
+}
+
+@Composable
+private fun FolderCard(group: FolderGroup, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val spacing = TijoriTheme.spacing
+    val scheme = MaterialTheme.colorScheme
+    VaultCard(onClick = onClick, modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            IconChip(FolderIcon, container = scheme.primaryContainer, content = scheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    countLabel(group.count, "document"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                ExpiryBadges(expired = group.expiredCount, soon = group.expiringCount)
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+            )
         }
     }
 }

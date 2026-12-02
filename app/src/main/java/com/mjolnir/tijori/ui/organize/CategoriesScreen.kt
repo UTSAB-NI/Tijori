@@ -261,9 +261,10 @@ private fun CategoryEditDialog(
     var iconKey by rememberSaveable { mutableStateOf(initial.iconKey) }
     var colorKey by rememberSaveable { mutableStateOf(initial.colorKey) }
     var keepsOne by rememberSaveable { mutableStateOf(initial.keepsOne) }
+    var groupByFolder by rememberSaveable { mutableStateOf(initial.groupByFolder) }
     var touched by rememberSaveable { mutableStateOf(false) }
 
-    val edited = CategoryEditState(name, iconKey, colorKey, keepsOne).withIcon(iconKey).withColor(colorKey)
+    val edited = CategoryEditState(name, iconKey, colorKey, keepsOne, groupByFolder).withIcon(iconKey).withColor(colorKey)
     val check = edited.validate(otherNames, ownName)
     val error = if (touched) nameErrorMessage(check) else null
 
@@ -330,6 +331,13 @@ private fun CategoryEditDialog(
                         "offer to archive the older one.",
                     checked = keepsOne,
                     onCheckedChange = { keepsOne = it },
+                )
+                SwitchSettingsRow(
+                    title = "Group documents in folders",
+                    subtitle = "After choosing a person, show their folders first and the documents inside " +
+                        "each folder. Off: show the documents directly.",
+                    checked = groupByFolder,
+                    onCheckedChange = { groupByFolder = it },
                 )
             }
         },
