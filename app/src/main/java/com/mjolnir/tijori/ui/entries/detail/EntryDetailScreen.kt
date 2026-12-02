@@ -347,6 +347,16 @@ private fun LoadedContent(
     onInfo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Swipe left/right between the files of a multi-file document.
+    val count = detail.files.size
+    val current = clampSelectedIndex(selectedIndex, count)
+    val onSwipe: ((Int) -> Unit)? = remember(current, count, onSelect) {
+        if (count > 1) {
+            { step: Int -> (current + step).takeIf { it in 0 until count }?.let(onSelect); Unit }
+        } else {
+            null
+        }
+    }
     Column(modifier.fillMaxSize()) {
         if (exporting) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -369,9 +379,9 @@ private fun LoadedContent(
                 }
                 is ViewerState.Image -> {
                     val image = remember(target.bitmap) { target.bitmap.asImageBitmap() }
-                    ZoomableImage(image, "Image", Modifier)
+                    ZoomableImage(image, "Image", Modifier, onSwipe = onSwipe)
                 }
-                is ViewerState.Pdf -> PdfViewer(target.renderer, target.aspectRatios)
+                is ViewerState.Pdf -> PdfViewer(target.renderer, target.aspectRatios, onSwipe = onSwipe)
             }
         }
         ViewerControls(detail = detail, selectedIndex = selectedIndex, onSelect = onSelect, onInfo = onInfo)

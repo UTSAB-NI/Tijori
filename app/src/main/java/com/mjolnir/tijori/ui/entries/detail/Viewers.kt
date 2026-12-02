@@ -1,5 +1,11 @@
 package com.mjolnir.tijori.ui.entries.detail
 
+import kotlin.math.abs
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
@@ -68,13 +74,50 @@ private const val MaxScale = 6f
 private const val DoubleTapScale = 2.5f
 private const val ZoomedThreshold = 1.01f
 private const val PageIndicatorLingerMillis = 1200L
+private val SwipeDistance = 72.dp
+
+/**
+ * Horizontal swipe between files: a single-finger drag that is mostly horizontal and longer than
+ * [SwipeDistance] calls [onSwipe] with +1 (swipe left: next file) or -1 (swipe right: previous file), as long
+ * as [enabled] says so (not while zoomed in). It only observes the gesture (initial pass, nothing consumed),
+ * so pinch, pan and scroll in the viewer keep working.
+ */
+internal fun Modifier.fileSwipe(enabled: () -> Boolean, onSwipe: (Int) -> Unit): Modifier =
+    pointerInput(onSwipe) {
+        val threshold = SwipeDistance.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var dx = 0f
+            var dy = 0f
+            var multiTouch = false
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.size > 1) multiTouch = true
+                event.changes.firstOrNull { it.id == down.id }?.let { change ->
+                    if (change.pressed) {
+                        val delta = change.positionChange()
+                        dx += delta.x
+                        dy += delta.y
+                    }
+                }
+            } while (event.changes.any { it.pressed })
+            if (!multiTouch && enabled() && abs(dx) > threshold && abs(dx) > 2f * abs(dy)) {
+                onSwipe(if (dx < 0f) 1 else -1)
+            }
+        }
+    }
 
 /**
  * Pinch to zoom (1x..6x), drag to pan within the image bounds, double-tap to toggle 1x and 2.5x.
  * Scale and offset are read only inside `graphicsLayer { }`, so gestures never recompose.
  */
 @Composable
-internal fun ZoomableImage(bitmap: ImageBitmap, description: String, modifier: Modifier = Modifier) {
+internal fun ZoomableImage(
+    bitmap: ImageBitmap,
+    description: String,
+    modifier: Modifier = Modifier,
+    onSwipe: ((Int) -> Unit)? = null,
+) {
     val scale = remember { Animatable(MinScale) }
     val offset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val scope = rememberCoroutineScope()
@@ -86,6 +129,9 @@ internal fun ZoomableImage(bitmap: ImageBitmap, description: String, modifier: M
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
+            .then(
+                if (onSwipe != null) Modifier.fileSwipe(enabled = { scale.value < ZoomedThreshold }, onSwipe = onSwipe) else Modifier,
+            )
             .pointerInput(bitmap) {
                 detectTapGestures(
                     onDoubleTap = { tap ->
@@ -147,7 +193,12 @@ private fun clampOffset(offset: Offset, scale: Float, container: IntSize, bitmap
 
 /** Scrolling list of pages; each page is rendered lazily only when it scrolls into view. */
 @Composable
-internal fun PdfViewer(renderer: PdfPageRenderer, aspectRatios: List<Float>, modifier: Modifier = Modifier) {
+internal fun PdfViewer(
+    renderer: PdfPageRenderer,
+    aspectRatios: List<Float>,
+    modifier: Modifier = Modifier,
+    onSwipe: ((Int) -> Unit)? = null,
+) {
     val spacing = TijoriTheme.spacing
     val listState = rememberLazyListState()
     val pageProvider = remember(listState) {
@@ -157,7 +208,12 @@ internal fun PdfViewer(renderer: PdfPageRenderer, aspectRatios: List<Float>, mod
     }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .background(Color(0xFF15161A))
+            .then(if (onSwipe != null) Modifier.fileSwipe(enabled = { true }, onSwipe = onSwipe) else Modifier),
+    ) {
         val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
