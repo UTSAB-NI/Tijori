@@ -1,5 +1,11 @@
 package com.mjolnir.tijori.data.vault.repository
 
+import com.mjolnir.tijori.domain.rules.FieldRules
+import com.mjolnir.tijori.domain.model.FieldValue
+import com.mjolnir.tijori.data.vault.entity.EntryFieldValueEntity
+import com.mjolnir.tijori.data.vault.entity.CategoryFieldEntity
+import com.mjolnir.tijori.data.vault.dao.EntryFieldValueDao
+import com.mjolnir.tijori.data.vault.dao.CategoryFieldDao
 import com.mjolnir.tijori.domain.rules.MAX_AMOUNT_MINOR
 import androidx.room.withTransaction
 import com.mjolnir.tijori.data.vault.CatalogDirtyFlag
@@ -41,6 +47,8 @@ class EntryRepositoryImpl @Inject constructor(
     private val entryDao: EntryDao,
     private val fileDao: EntryFileDao,
     private val categoryDao: CategoryDao,
+    private val categoryFieldDao: CategoryFieldDao,
+    private val fieldValueDao: EntryFieldValueDao,
     private val pendingDao: PendingDeletionDao,
     private val dirty: CatalogDirtyFlag,
 ) : EntryRepository {
@@ -62,13 +70,49 @@ class EntryRepositoryImpl @Inject constructor(
             .map { rows -> rows.map { it.toDomain() } }
 
     override fun observeDetail(id: String): Flow<EntryDetail?> =
-        combine(entryDao.observeSummary(id), fileDao.observeForEntry(id)) { summary, files ->
-            summary?.let { EntryDetail(it.toDomain(), files.map(EntryFileEntity::toDomain)) }
+        combine(
+            entryDao.observeSummary(id),
+            fileDao.observeForEntry(id),
+            fieldValueDao.observeForEntry(id),
+            categoryFieldDao.observeAll(),
+        ) { summary, files, values, fields ->
+            summary?.let {
+                EntryDetail(
+                    it.toDomain(),
+                    files.map(EntryFileEntity::toDomain),
+                    fieldValuesOf(it.entry.categoryId, fields, values),
+                )
+            }
         }
 
     override suspend fun getDetail(id: String): EntryDetail? = db.withTransaction {
         val summary = entryDao.getSummary(id) ?: return@withTransaction null
-        EntryDetail(summary.toDomain(), fileDao.getForEntry(id).map { it.toDomain() })
+        EntryDetail(
+            summary.toDomain(),
+            fileDao.getForEntry(id).map { it.toDomain() },
+            fieldValuesOf(summary.entry.categoryId, categoryFieldDao.getAll(), fieldValueDao.getForEntry(id)),
+        )
+    }
+
+    private fun fieldValuesOf(
+        categoryId: String,
+        fields: List<CategoryFieldEntity>,
+        values: List<EntryFieldValueEntity>,
+    ): List<FieldValue> {
+        val byField = values.associate { it.fieldId to it.value }
+        return fields.filter { it.categoryId == categoryId }
+            .sortedBy { it.sortOrder }
+            .mapNotNull { f -> byField[f.id]?.let { FieldValue(f.toDomain(), it) } }
+    }
+
+    /** Replaces the entry's field values with those of [draft] that belong to its category (blank ones dropped). */
+    private suspend fun saveFieldValues(entryId: String, draft: EntryDraft) {
+        fieldValueDao.deleteForEntry(entryId)
+        val fields = categoryFieldDao.getForCategory(draft.categoryId).map { it.toDomain() }
+        val values = FieldRules.storable(fields, draft.fieldValues)
+        if (values.isNotEmpty()) {
+            fieldValueDao.insertAll(values.map { (fieldId, value) -> EntryFieldValueEntity(entryId, fieldId, value) })
+        }
     }
 
     override suspend fun create(draft: EntryDraft): SaveResult {
@@ -94,6 +138,7 @@ class EntryRepositoryImpl @Inject constructor(
             val id = draft.id ?: UUID.randomUUID().toString()
             entryDao.insert(draft.toEntity(id, createdAt = now, updatedAt = now, lastReminderThreshold = null))
             fileDao.insertAll(draft.files.mapIndexed { index, file -> file.toNewEntity(id, index, now) })
+            saveFieldValues(id, draft)
             dirty.markDirty()
             SaveResult.Saved(id)
         }
@@ -115,6 +160,7 @@ class EntryRepositoryImpl @Inject constructor(
                 ),
             )
             replaceFiles(id, draft, now)
+            saveFieldValues(id, draft)
             dirty.markDirty()
             SaveResult.Saved(id)
         }

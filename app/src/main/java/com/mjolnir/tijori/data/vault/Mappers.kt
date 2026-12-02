@@ -1,5 +1,8 @@
 package com.mjolnir.tijori.data.vault
 
+import com.mjolnir.tijori.domain.model.FieldKind
+import com.mjolnir.tijori.domain.model.CategoryField
+import com.mjolnir.tijori.data.vault.entity.CategoryFieldEntity
 import com.mjolnir.tijori.data.vault.entity.CategoryEntity
 import com.mjolnir.tijori.data.vault.entity.EntryEntity
 import com.mjolnir.tijori.data.vault.entity.EntryFileEntity
@@ -31,7 +34,22 @@ internal fun CategoryEntity.toDomain() = Category(
     namePrefix = namePrefix,
 )
 
-internal fun FolderEntity.toDomain() = Folder(id = id, name = name, namePrefix = namePrefix, reminderDay = reminderDay)
+internal fun CategoryFieldEntity.toDomain() = CategoryField(
+    id = id,
+    categoryId = categoryId,
+    label = label,
+    kind = FieldKind.parse(kind),
+    sortOrder = sortOrder,
+)
+
+internal fun FolderEntity.toDomain() = Folder(
+    id = id,
+    name = name,
+    namePrefix = namePrefix,
+    reminderDay = reminderDay,
+    iconKey = iconKey,
+    colorKey = colorKey,
+)
 
 internal fun EntryEntity.toDomain() = Entry(
     id = id,

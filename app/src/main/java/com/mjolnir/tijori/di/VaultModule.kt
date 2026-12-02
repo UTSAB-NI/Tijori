@@ -3,6 +3,8 @@ package com.mjolnir.tijori.di
 import android.content.Context
 import com.mjolnir.tijori.data.vault.VaultDatabase
 import com.mjolnir.tijori.data.vault.dao.CategoryDao
+import com.mjolnir.tijori.data.vault.dao.CategoryFieldDao
+import com.mjolnir.tijori.data.vault.dao.EntryFieldValueDao
 import com.mjolnir.tijori.data.vault.dao.EntryDao
 import com.mjolnir.tijori.data.vault.dao.EntryFileDao
 import com.mjolnir.tijori.data.vault.dao.FolderDao
@@ -30,6 +32,8 @@ object VaultModule {
     @Provides fun providePersonDao(db: VaultDatabase): PersonDao = db.personDao()
     @Provides fun provideCategoryDao(db: VaultDatabase): CategoryDao = db.categoryDao()
     @Provides fun provideFolderDao(db: VaultDatabase): FolderDao = db.folderDao()
+    @Provides fun provideCategoryFieldDao(db: VaultDatabase): CategoryFieldDao = db.categoryFieldDao()
+    @Provides fun provideEntryFieldValueDao(db: VaultDatabase): EntryFieldValueDao = db.entryFieldValueDao()
     @Provides fun provideEntryDao(db: VaultDatabase): EntryDao = db.entryDao()
     @Provides fun provideEntryFileDao(db: VaultDatabase): EntryFileDao = db.entryFileDao()
     @Provides fun provideVaultPendingDeletionDao(db: VaultDatabase): PendingDeletionDao =

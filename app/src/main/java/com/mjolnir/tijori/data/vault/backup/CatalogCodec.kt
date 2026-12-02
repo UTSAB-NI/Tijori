@@ -1,5 +1,8 @@
 package com.mjolnir.tijori.data.vault.backup
 
+import com.mjolnir.tijori.domain.model.FieldKind
+import com.mjolnir.tijori.domain.model.CategoryField
+import com.mjolnir.tijori.data.remote.drive.CatalogCategoryField
 import com.mjolnir.tijori.data.remote.drive.CatalogCategory
 import com.mjolnir.tijori.data.remote.drive.CatalogDoc
 import com.mjolnir.tijori.data.remote.drive.CatalogEntryDoc
@@ -18,7 +21,11 @@ import java.time.Instant
 import java.time.LocalDate
 
 /** An entry together with its ordered files, as stored in the catalog. */
-data class CatalogEntry(val entry: Entry, val files: List<EntryFile>)
+data class CatalogEntry(
+    val entry: Entry,
+    val files: List<EntryFile>,
+    val fieldValues: Map<String, String> = emptyMap(),
+)
 
 /** Everything the catalog carries. Device-local file sync state is not part of it. */
 data class CatalogSnapshot(
@@ -26,6 +33,7 @@ data class CatalogSnapshot(
     val categories: List<Category>,
     val folders: List<Folder>,
     val entries: List<CatalogEntry>,
+    val categoryFields: List<CategoryField> = emptyList(),
 )
 
 /** The catalog or a file header is malformed, of an unknown version, or inconsistent. */
@@ -85,8 +93,9 @@ object CatalogCodec {
                 it.isDefault, it.isFallback, it.hidden, it.sortOrder, it.groupByFolder, it.namePrefix,
             )
         },
-        folders = folders.map { CatalogFolder(it.id, it.name, it.namePrefix, it.reminderDay) },
-        entries = entries.map { (e, files) ->
+        folders = folders.map { CatalogFolder(it.id, it.name, it.namePrefix, it.reminderDay, it.iconKey, it.colorKey) },
+        categoryFields = categoryFields.map { CatalogCategoryField(it.id, it.categoryId, it.label, it.kind.name, it.sortOrder) },
+        entries = entries.map { (e, files, fieldValues) ->
             CatalogEntryDoc(
                 id = e.id,
                 title = e.title,
@@ -102,6 +111,7 @@ object CatalogCodec {
                 createdAt = e.createdAt.toEpochMilli(),
                 updatedAt = e.updatedAt.toEpochMilli(),
                 amountMinor = e.amountMinor,
+                fieldValues = fieldValues,
                 files = files.map {
                     CatalogFileDoc(it.id, it.position, it.label, it.mimeType, it.sizeBytes, it.createdAt.toEpochMilli())
                 },
@@ -135,9 +145,11 @@ object CatalogCodec {
                     it.isDefault, it.isFallback, it.hidden, it.sortOrder, it.groupByFolder, it.namePrefix,
                 )
             },
-            folders = folders.map { Folder(it.id, it.name, it.namePrefix, it.reminderDay) },
+            folders = folders.map { Folder(it.id, it.name, it.namePrefix, it.reminderDay, it.iconKey, it.colorKey) },
+            categoryFields = categoryFields.map { CategoryField(it.id, it.categoryId, it.label, FieldKind.parse(it.kind), it.sortOrder) },
             entries = entries.map { e ->
                 CatalogEntry(
+                    fieldValues = e.fieldValues,
                     entry = Entry(
                         id = e.id,
                         title = e.title,

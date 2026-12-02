@@ -32,6 +32,7 @@ data class CatalogDoc(
     val persons: List<CatalogPerson> = emptyList(),
     val categories: List<CatalogCategory> = emptyList(),
     val folders: List<CatalogFolder> = emptyList(),
+    val categoryFields: List<CatalogCategoryField> = emptyList(),
     val entries: List<CatalogEntryDoc> = emptyList(),
 )
 
@@ -59,6 +60,17 @@ data class CatalogFolder(
     val name: String,
     val namePrefix: String = "",
     val reminderDay: Int? = null,
+    val iconKey: String = "",
+    val colorKey: String = "",
+)
+
+@Serializable
+data class CatalogCategoryField(
+    val id: String,
+    val categoryId: String,
+    val label: String,
+    val kind: String,
+    val sortOrder: Int,
 )
 
 @Serializable
@@ -77,6 +89,7 @@ data class CatalogEntryDoc(
     val createdAt: Long,
     val updatedAt: Long,
     val amountMinor: Long? = null,
+    val fieldValues: Map<String, String> = emptyMap(),
     val files: List<CatalogFileDoc>,
 )
 

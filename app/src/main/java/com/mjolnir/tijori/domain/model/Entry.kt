@@ -37,6 +37,8 @@ data class EntrySummary(
 data class EntryDetail(
     val summary: EntrySummary,
     val files: List<EntryFile>,
+    /** The category's fields that this entry has a value for, in field order. */
+    val fields: List<FieldValue> = emptyList(),
 )
 
 data class EntryFilter(
@@ -73,6 +75,8 @@ data class EntryDraft(
     val files: List<DraftFile>,
     val supersede: SupersedeDecision = SupersedeDecision.Ask,
     val amountMinor: Long? = null,
+    /** Typed values by category field id; only the saved category's fields are kept. */
+    val fieldValues: Map<String, String> = emptyMap(),
 )
 
 enum class EntryValidationError {

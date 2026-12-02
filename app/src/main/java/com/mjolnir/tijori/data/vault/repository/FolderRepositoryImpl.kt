@@ -57,6 +57,8 @@ class FolderRepositoryImpl @Inject constructor(
                 createdAt = System.currentTimeMillis(),
                 namePrefix = folder.namePrefix,
                 reminderDay = folder.reminderDay,
+                iconKey = folder.iconKey,
+                colorKey = folder.colorKey,
             ),
         )
         true

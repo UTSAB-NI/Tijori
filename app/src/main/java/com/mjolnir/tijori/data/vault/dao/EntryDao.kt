@@ -93,7 +93,9 @@ interface EntryDao {
             "OR c.name LIKE :pattern ESCAPE '\\' OR p.name LIKE :pattern ESCAPE '\\' " +
             "OR f.name LIKE :pattern ESCAPE '\\' OR e.note LIKE :pattern ESCAPE '\\' " +
             "OR EXISTS (SELECT 1 FROM entry_files sf WHERE sf.entryId = e.id " +
-            "AND sf.label LIKE :pattern ESCAPE '\\')) " +
+            "AND sf.label LIKE :pattern ESCAPE '\\') " +
+            "OR EXISTS (SELECT 1 FROM entry_field_values fv WHERE fv.entryId = e.id " +
+            "AND fv.value LIKE :pattern ESCAPE '\\')) " +
             "ORDER BY COALESCE(e.docDay, e.createdAt / 86400000) DESC, e.updatedAt DESC, e.id",
     )
     fun observeSummaries(

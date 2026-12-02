@@ -13,6 +13,7 @@ import com.mjolnir.tijori.domain.model.EntryFilter
 import com.mjolnir.tijori.domain.model.SaveResult
 import com.mjolnir.tijori.domain.model.SupersedeDecision
 import com.mjolnir.tijori.domain.repository.CategoryRepository
+import com.mjolnir.tijori.domain.repository.CategoryFieldRepository
 import com.mjolnir.tijori.domain.repository.EntryRepository
 import com.mjolnir.tijori.domain.repository.FolderRepository
 import com.mjolnir.tijori.domain.repository.PersonRepository
@@ -75,6 +76,7 @@ class BackupRepository @Inject constructor(
     private val persons: PersonRepository,
     private val categories: CategoryRepository,
     private val folders: FolderRepository,
+    private val categoryFields: CategoryFieldRepository,
     private val dirty: CatalogDirtyFlag,
     private val json: Json,
 ) {
@@ -176,8 +178,11 @@ class BackupRepository @Inject constructor(
             persons = persons.observeAll().first(),
             categories = categories.observeAll().first(),
             folders = folders.observeAll().first(),
+            categoryFields = categoryFields.observeAll().first(),
             entries = summaries.mapNotNull { s ->
-                entries.getDetail(s.entry.id)?.let { CatalogEntry(it.summary.entry, it.files) }
+                entries.getDetail(s.entry.id)?.let { d ->
+                    CatalogEntry(d.summary.entry, d.files, d.fields.associate { it.field.id to it.value })
+                }
             },
         )
     }
@@ -258,6 +263,7 @@ class BackupRepository @Inject constructor(
         snapshot.persons.forEach { persons.restore(it) }
         snapshot.categories.forEach { categories.restore(it) }
         snapshot.folders.forEach { folders.restore(it) }
+        snapshot.categoryFields.forEach { categoryFields.restore(it) }
 
         val pendingDelete = entries.getPendingDeletions().toSet()
         val blobs = drive.listFiles(token)
@@ -322,6 +328,7 @@ class BackupRepository @Inject constructor(
                     folderId = e.folderId, docDate = e.docDate, expiryDate = e.expiryDate, note = e.note,
                     pinned = e.pinned, archived = e.archived, files = draftFiles,
                     supersede = SupersedeDecision.KeepBoth, amountMinor = e.amountMinor,
+                    fieldValues = item.fieldValues,
                 ),
             )
             if (result !is SaveResult.Saved) throw IOException("Entry rejected")

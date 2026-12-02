@@ -1,5 +1,9 @@
 package com.mjolnir.tijori.data.vault
 
+import com.mjolnir.tijori.data.vault.entity.EntryFieldValueEntity
+import com.mjolnir.tijori.data.vault.entity.CategoryFieldEntity
+import com.mjolnir.tijori.data.vault.dao.EntryFieldValueDao
+import com.mjolnir.tijori.data.vault.dao.CategoryFieldDao
 import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
@@ -25,12 +29,14 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     entities = [
         PersonEntity::class,
         CategoryEntity::class,
+        CategoryFieldEntity::class,
         FolderEntity::class,
         EntryEntity::class,
         EntryFileEntity::class,
+        EntryFieldValueEntity::class,
         PendingDeletionEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class VaultDatabase : RoomDatabase() {
@@ -39,6 +45,8 @@ abstract class VaultDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao
     abstract fun entryDao(): EntryDao
     abstract fun entryFileDao(): EntryFileDao
+    abstract fun categoryFieldDao(): CategoryFieldDao
+    abstract fun entryFieldValueDao(): EntryFieldValueDao
     abstract fun pendingDeletionDao(): PendingDeletionDao
 
     companion object {
@@ -51,6 +59,7 @@ abstract class VaultDatabase : RoomDatabase() {
         const val CATEGORY_MEDICAL = "cat_medical"
         const val CATEGORY_FINANCIAL = "cat_financial"
         const val CATEGORY_OTHER = "cat_other"
+        private const val DEFAULT_FIELD_PREFIX = "fld_"
 
         /** v2: categories can show folders as a step on the owner screen; Financial starts grouped. */
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -68,6 +77,43 @@ abstract class VaultDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE folders ADD COLUMN namePrefix TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE folders ADD COLUMN reminderDay INTEGER")
                 db.execSQL("ALTER TABLE folders ADD COLUMN lastReminderMonth INTEGER")
+            }
+        }
+
+        /** Default fields offered per default category: id, category, label, kind, sort order. */
+        val DEFAULT_FIELDS: List<Array<Any>> = listOf(
+            arrayOf(DEFAULT_FIELD_PREFIX + "license_number", CATEGORY_LICENSE, "Licence number", "Number", 0),
+            arrayOf(DEFAULT_FIELD_PREFIX + "license_class", CATEGORY_LICENSE, "Class", "Text", 1),
+            arrayOf(DEFAULT_FIELD_PREFIX + "license_office", CATEGORY_LICENSE, "Issuing office", "Text", 2),
+            arrayOf(DEFAULT_FIELD_PREFIX + "citizenship_number", CATEGORY_CITIZENSHIP, "Citizenship number", "Number", 0),
+            arrayOf(DEFAULT_FIELD_PREFIX + "citizenship_district", CATEGORY_CITIZENSHIP, "Issued from", "Text", 1),
+            arrayOf(DEFAULT_FIELD_PREFIX + "id_number", CATEGORY_ID, "ID number", "Number", 0),
+            arrayOf(DEFAULT_FIELD_PREFIX + "id_authority", CATEGORY_ID, "Issuing authority", "Text", 1),
+            arrayOf(DEFAULT_FIELD_PREFIX + "medical_provider", CATEGORY_MEDICAL, "Doctor or hospital", "Text", 0),
+            arrayOf(DEFAULT_FIELD_PREFIX + "medical_policy", CATEGORY_MEDICAL, "Policy or patient number", "Number", 1),
+            arrayOf(DEFAULT_FIELD_PREFIX + "financial_number", CATEGORY_FINANCIAL, "Account or policy number", "Number", 0),
+            arrayOf(DEFAULT_FIELD_PREFIX + "financial_institution", CATEGORY_FINANCIAL, "Institution", "Text", 1),
+        )
+
+        /** v4: smart fields per category (tables + defaults for the default categories); folder icon and colour. */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `category_fields` (`id` TEXT NOT NULL, `categoryId` TEXT NOT NULL, " +
+                        "`label` TEXT NOT NULL, `kind` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_category_fields_categoryId` ON `category_fields` (`categoryId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `entry_field_values` (`entryId` TEXT NOT NULL, `fieldId` TEXT NOT NULL, " +
+                        "`value` TEXT NOT NULL, PRIMARY KEY(`entryId`, `fieldId`), " +
+                        "FOREIGN KEY(`entryId`) REFERENCES `entries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`fieldId`) REFERENCES `category_fields`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_entry_field_values_fieldId` ON `entry_field_values` (`fieldId`)")
+                db.execSQL("ALTER TABLE folders ADD COLUMN iconKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE folders ADD COLUMN colorKey TEXT NOT NULL DEFAULT ''")
+                seedFields(db)
             }
         }
 
@@ -93,7 +139,7 @@ abstract class VaultDatabase : RoomDatabase() {
             return Room.databaseBuilder(context.applicationContext, VaultDatabase::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(key, null, wal))
                 .setJournalMode(if (wal) JournalMode.WRITE_AHEAD_LOGGING else JournalMode.TRUNCATE)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(VaultCallback)
                 .build()
         }
@@ -102,6 +148,7 @@ abstract class VaultDatabase : RoomDatabase() {
     private object VaultCallback : Callback() {
         override fun onCreate(db: SupportSQLiteDatabase) {
             seedDefaults(db)
+            seedFields(db)
         }
 
         override fun onOpen(db: SupportSQLiteDatabase) {
@@ -132,6 +179,17 @@ private fun seedDefaults(db: SupportSQLiteDatabase) {
             "INSERT INTO categories (id, name, iconKey, colorKey, keepsOne, isDefault, " +
                 "isFallback, hidden, sortOrder, groupByFolder) VALUES (?, ?, ?, ?, ?, 1, ?, 0, ?, ?)",
             arrayOf(row[0], row[1], row[2], row[3], row[4], row[5], index, row[6]),
+        )
+    }
+}
+
+/** Inserts the default fields of the default categories that exist (ignores ones already present). */
+private fun seedFields(db: SupportSQLiteDatabase) {
+    VaultDatabase.DEFAULT_FIELDS.forEach { f ->
+        db.execSQL(
+            "INSERT OR IGNORE INTO category_fields (id, categoryId, label, kind, sortOrder) " +
+                "SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM categories WHERE id = ?)",
+            arrayOf(f[0], f[1], f[2], f[3], f[4], f[1]),
         )
     }
 }

@@ -14,4 +14,7 @@ data class FolderEntity(
     val reminderDay: Int? = null,
     /** Epoch month (year*12+month-1) of the last "add a document" reminder, to send one per month. */
     val lastReminderMonth: Int? = null,
+    /** Category-style icon and colour keys; blank means the default folder look. */
+    @ColumnInfo(defaultValue = "''") val iconKey: String = "",
+    @ColumnInfo(defaultValue = "''") val colorKey: String = "",
 )
