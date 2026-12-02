@@ -60,7 +60,8 @@ fun inFolder(entries: List<EntrySummary>, folderKey: String): List<EntrySummary>
 
 /**
  * What the owner screen shows. [folderKey] set: only that folder's documents (no chips). Otherwise a
- * [groupByFolder] category shows folder cards in active mode, and everything else the flat list with chips.
+ * [groupByFolder] category shows folder cards in active mode once the owner has at least one folder, and
+ * everything else the flat list with chips.
  */
 fun ownerView(
     entries: List<EntrySummary>,
@@ -72,7 +73,8 @@ fun ownerView(
 ): OwnerListing = when {
     folderKey != null ->
         OwnerListing(emptyList(), null, inFolder(entries, folderKey).map { it.toRowUi(today) })
-    groupByFolder && !archived ->
+    // No named folder yet (e.g. older documents): skip the cards, a lone "No folder" card is a pointless step.
+    groupByFolder && !archived && entries.any { it.entry.folderId != null } ->
         OwnerListing(emptyList(), null, emptyList(), folderGroups(entries, today), grouped = true)
     else -> ownerListing(entries, selectedFolderId, today)
 }

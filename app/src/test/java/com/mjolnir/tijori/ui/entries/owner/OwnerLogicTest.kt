@@ -130,4 +130,12 @@ class OwnerFolderStepTest {
         assertEquals(listOf("1", "3"), view.rows.map { it.id })
         assertEquals(listOf("fa", "fb"), view.folderChips.map { it.id })
     }
+
+    @Test
+    fun groupedCategoryWithoutAnyFolderShowsDocumentsDirectly() {
+        val loose = listOf(summary("1"), summary("2"))
+        val view = ownerView(loose, null, TODAY, folderKey = null, groupByFolder = true, archived = false)
+        assertTrue(!view.grouped)
+        assertEquals(listOf("1", "2"), view.rows.map { it.id })
+    }
 }
