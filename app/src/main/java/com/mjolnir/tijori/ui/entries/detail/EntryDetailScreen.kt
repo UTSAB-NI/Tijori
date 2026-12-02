@@ -208,18 +208,18 @@ fun EntryDetailScreen(
     }
 
     when (dialog) {
-        DetailDialog.ShareFile -> ConfirmDialog(
-            title = "Share unencrypted copy?",
-            text = { Text(SHARE_WARNING) },
+        DetailDialog.ShareFile -> ShareOptionsDialog(
+            title = "Share a copy",
             confirmLabel = "Share",
-            onConfirm = { dialog = null; viewModel.shareSelected() },
+            extraNote = null,
+            onConfirm = { purpose -> dialog = null; viewModel.shareSelected(purpose) },
             onDismiss = { dialog = null },
         )
-        DetailDialog.ExportPdf -> ConfirmDialog(
-            title = "Export as PDF?",
-            text = { Text("$SHARE_WARNING The PDF contains every file of this entry.") },
+        DetailDialog.ExportPdf -> ShareOptionsDialog(
+            title = "Export as one PDF",
             confirmLabel = "Export",
-            onConfirm = { dialog = null; viewModel.exportPdf() },
+            extraNote = "The PDF contains every file of this entry.",
+            onConfirm = { purpose -> dialog = null; viewModel.exportPdf(purpose) },
             onDismiss = { dialog = null },
         )
         DetailDialog.Delete -> ConfirmDialog(
@@ -237,10 +237,6 @@ fun EntryDetailScreen(
         DetailInfoSheet(detail, onDismiss = { showInfo = false })
     }
 }
-
-private const val SHARE_WARNING =
-    "Sharing sends a readable (decrypted) copy to the app you choose. " +
-        "Tijori can't protect it once it leaves the app."
 
 private val ViewerBackground = Color(0xFF07080A)
 private val ViewerContent = Color(0xFFE8E6E1)

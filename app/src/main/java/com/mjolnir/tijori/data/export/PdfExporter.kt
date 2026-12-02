@@ -27,7 +27,7 @@ import kotlin.coroutines.coroutineContext
 data class PdfExportResult(val file: File, val truncated: Boolean, val pages: Int)
 
 /**
- * Renders an entry's files into one A4 PDF. Images are fitted to pages, PDF files are
+ * Renders an entry's files into one A4 PDF, optionally watermarked on every page. Images are fitted to pages, PDF files are
  * rasterized page by page (their text becomes raster). PdfDocument retains each finished page's
  * bitmap until writeTo, so the export is bounded by [PdfLayout.MAX_PAGES] and a total pixel budget
  * ([PdfLayout.MAX_TOTAL_PIXELS]); hitting either sets truncated. Every decrypted temp copy is
@@ -38,7 +38,7 @@ class PdfExporter @Inject constructor(
     private val fileStore: SecureFileStore,
     @ApplicationContext private val context: Context,
 ) {
-    suspend fun export(entryTitle: String, files: List<EntryFile>): PdfExportResult =
+    suspend fun export(entryTitle: String, files: List<EntryFile>, watermark: String? = null): PdfExportResult =
         withContext(Dispatchers.IO) {
             val safeName = entryTitle.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { "entry" }
             val outDir = File(File(context.cacheDir, SecureFileStore.SHARE_DIR), UUID.randomUUID().toString())
@@ -47,7 +47,7 @@ class PdfExporter @Inject constructor(
             var success = false
             val doc = PdfDocument()
             try {
-                val state = ExportState(doc)
+                val state = ExportState(doc, watermark)
                 for (file in files) {
                     if (state.truncated) break
                     when {
@@ -65,7 +65,7 @@ class PdfExporter @Inject constructor(
             }
         }
 
-    private class ExportState(val doc: PdfDocument) {
+    private class ExportState(val doc: PdfDocument, val watermark: String?) {
         var pages = 0
         var truncated = false
         var pixels = 0L
@@ -135,6 +135,7 @@ class PdfExporter @Inject constructor(
             val canvas: Canvas = page.canvas
             canvas.drawColor(Color.WHITE)
             canvas.drawBitmap(bitmap, null, RectF(r.left, r.top, r.right, r.bottom), state.paint)
+            state.watermark?.let { Watermark.draw(canvas, PdfLayout.PAGE_WIDTH, PdfLayout.PAGE_HEIGHT, it) }
         } finally {
             state.doc.finishPage(page)
         }

@@ -1,5 +1,7 @@
 package com.mjolnir.tijori.ui.entries.detail
 
+import com.mjolnir.tijori.data.export.Watermark
+import com.mjolnir.tijori.data.export.ShareCopyMaker
 import com.mjolnir.tijori.domain.rules.DocumentNames
 import android.content.Context
 import android.graphics.Bitmap
@@ -139,6 +141,7 @@ class EntryDetailViewModel @AssistedInject constructor(
     private val entries: EntryRepository,
     private val fileStore: SecureFileStore,
     private val exporter: PdfExporter,
+    private val copyMaker: ShareCopyMaker,
     private val syncScheduler: SyncScheduler,
 ) : ViewModel() {
 
@@ -294,17 +297,27 @@ class EntryDetailViewModel @AssistedInject constructor(
         }
     }
 
-    /** Shares the selected file as a decrypted copy through the FileProvider. */
-    fun shareSelected() = viewModelScope.launch {
+    /**
+     * Shares the selected file as a decrypted copy through the FileProvider. With [purpose] non-null the copy is
+     * watermarked (a diagonal "[purpose] · date") and flattened to pixels without file details; null shares the
+     * plain decrypted file.
+     */
+    fun shareSelected(purpose: String? = null) = viewModelScope.launch {
         val loaded = state.value as? DetailUiState.Loaded ?: return@launch
         val file = loaded.detail.files.getOrNull(selectedIndex.value) ?: return@launch
         try {
             val ext = if (file.mimeType == PDF_MIME) "pdf" else file.mimeType.substringAfter('/', "jpg")
             val title = loaded.detail.summary.entry.title
             val suffix = if (loaded.detail.files.size > 1) " ${selectedIndex.value + 1}" else ""
-            val temp = fileStore.decryptToTemp(file.id, SecureFileStore.SHARE_DIR, "${safeName(title)}$suffix.$ext")
+            val baseName = "${safeName(title)}$suffix"
+            val label = purpose?.let { Watermark.label(it, LocalDate.now()) }
+            val (temp, mime) = when {
+                label == null -> fileStore.decryptToTemp(file.id, SecureFileStore.SHARE_DIR, "$baseName.$ext") to file.mimeType
+                file.mimeType == PDF_MIME -> exporter.export(baseName, listOf(file), label).file to PDF_MIME
+                else -> copyMaker.watermarkedImage(file, baseName, label) to "image/jpeg"
+            }
             temp.parentFile?.let { shareDirs += it }
-            _events.send(DetailEvent.Share(uriFor(temp), file.mimeType))
+            _events.send(DetailEvent.Share(uriFor(temp), mime))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -313,13 +326,14 @@ class EntryDetailViewModel @AssistedInject constructor(
     }
 
     /** Renders every file into one PDF and shares it; reports when the page cap cut it short. */
-    fun exportPdf() = viewModelScope.launch {
+    fun exportPdf(purpose: String? = null) = viewModelScope.launch {
         val loaded = state.value as? DetailUiState.Loaded ?: return@launch
         val files = loaded.detail.files
         if (!canExportPdf(files.size, _exporting.value)) return@launch
         _exporting.value = true
         try {
-            val result = exporter.export(loaded.detail.summary.entry.title, files)
+            val label = purpose?.let { Watermark.label(it, LocalDate.now()) }
+            val result = exporter.export(loaded.detail.summary.entry.title, files, label)
             result.file.parentFile?.let { shareDirs += it }
             if (result.truncated) {
                 _events.send(DetailEvent.Message("Only the first ${result.pages} pages were exported."))
