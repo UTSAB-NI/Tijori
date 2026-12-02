@@ -1,5 +1,7 @@
 package com.mjolnir.tijori.ui.organize
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.mjolnir.tijori.domain.rules.NameCheck
 import com.mjolnir.tijori.domain.rules.NAME_PREFIX_MAX
 import com.mjolnir.tijori.domain.model.Folder
@@ -220,14 +222,18 @@ private fun FolderDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.md)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.md),
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; touched = true },
                     label = { Text("Name") },
                     singleLine = true,
                     isError = error != null,
-                    supportingText = error?.let { { Text(it) } },
+                    // Always one line tall, so the error appearing does not move the dialog.
+                    supportingText = { Text(error ?: " ") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -235,7 +241,7 @@ private fun FolderDialog(
                     onValueChange = { prefix = it.take(NAME_PREFIX_MAX) },
                     label = { Text("Name prefix (optional)") },
                     singleLine = true,
-                    supportingText = { Text("Overrides the category's prefix, e.g. \"Scooter service\".") },
+                    supportingText = { Text("Replaces the category's prefix here") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -246,7 +252,7 @@ private fun FolderDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = !dayValid,
                     supportingText = {
-                        Text(if (dayValid) "A notification on this day each month to add a document." else "Enter a day from 1 to 31.")
+                        Text(if (dayValid) "Notifies you that day each month" else "Enter a day from 1 to 31")
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )

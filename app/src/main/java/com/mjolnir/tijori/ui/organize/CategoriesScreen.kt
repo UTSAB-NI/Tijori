@@ -287,7 +287,17 @@ private fun CategoryEditDialog(
                     label = { Text("Name") },
                     singleLine = true,
                     isError = error != null,
-                    supportingText = error?.let { { Text(it) } },
+                    // Always one line tall, so the error appearing does not move the dialog.
+                    supportingText = { Text(error ?: " ") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = namePrefix,
+                    onValueChange = { namePrefix = it.take(NAME_PREFIX_MAX) },
+                    label = { Text("Name prefix (optional)") },
+                    singleLine = true,
+                    // One short line: a wrapping hint changes the dialog height on every keystroke.
+                    supportingText = { Text("Added before the date, e.g. Servicing invoice") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Icon", style = MaterialTheme.typography.labelLarge)
@@ -326,14 +336,6 @@ private fun CategoryEditDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = namePrefix,
-                    onValueChange = { namePrefix = it.take(NAME_PREFIX_MAX) },
-                    label = { Text("Name prefix (optional)") },
-                    singleLine = true,
-                    supportingText = { Text("New documents get this plus their date, e.g. \"Servicing invoice 2027-07-02\".") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 SwitchSettingsRow(
                     title = "Keeps one current entry",
                     subtitle = "When you add a new entry of this category for the same person, " +
