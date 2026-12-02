@@ -38,6 +38,9 @@ interface EntryRepository {
     suspend fun getUnsyncedFiles(): List<EntryFile>
     suspend fun markFileSynced(fileId: String, driveFileId: String)
     suspend fun getAllFileIds(): List<String>
+
+    /** Number of entries (documents), archived ones included. */
+    suspend fun getEntryCount(): Int
     suspend fun getPendingDeletions(): List<String>
     suspend fun clearPendingDeletion(driveFileId: String)
     suspend fun resetSyncState()

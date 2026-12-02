@@ -212,6 +212,8 @@ class EntryRepositoryImpl @Inject constructor(
 
     override suspend fun getAllFileIds(): List<String> = fileDao.getAllIds()
 
+    override suspend fun getEntryCount(): Int = entryDao.count()
+
     override suspend fun getPendingDeletions(): List<String> = pendingDao.getAll()
 
     override suspend fun clearPendingDeletion(driveFileId: String) = pendingDao.delete(driveFileId)

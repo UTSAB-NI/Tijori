@@ -41,7 +41,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 data class BackupResult(val uploaded: Int, val failed: Int)
-data class RestoreResult(val restored: Int, val failed: Int)
+/** Restore outcome: [restored] documents (entries) with [files] files, [failed] documents skipped. */
+data class RestoreResult(val restored: Int, val failed: Int, val files: Int = 0)
+
+/** Restore progress: completed documents and files out of the totals to restore. */
+data class RestoreProgress(val docsDone: Int, val docsTotal: Int, val filesDone: Int, val filesTotal: Int)
+
+/**
+ * Upload progress: [filesDone] of [filesTotal] files uploaded; [indexing] while the catalog (the index of
+ * documents) is being uploaded after the files.
+ */
+data class UploadProgress(val filesDone: Int, val filesTotal: Int, val indexing: Boolean)
 
 /**
  * Drive layout (all inside the hidden appDataFolder), backup format v1:
@@ -181,14 +191,13 @@ class BackupRepository @Inject constructor(
     }
 
     /** Order: unsynced file blobs, then the catalog if metadata changed. Never logs content. */
-    suspend fun backupAllPending(token: String, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): BackupResult {
+    suspend fun backupAllPending(token: String, onProgress: (UploadProgress) -> Unit = {}): BackupResult {
         val aead = crypto.loadStreamingAead() ?: error("Backup is not set up")
         val pending = entries.getUnsyncedFiles()
-        val total = pending.size + if (dirty.isDirty()) 1 else 0
         var uploaded = 0
         var failed = 0
-        pending.forEachIndexed { i, file ->
-            onProgress(i, total)
+        onProgress(UploadProgress(0, pending.size, indexing = false))
+        pending.forEach { file ->
             try {
                 backupFile(token, aead, file)
                 uploaded++
@@ -198,9 +207,10 @@ class BackupRepository @Inject constructor(
             } catch (e: IOException) {
                 failed++
             }
+            onProgress(UploadProgress(uploaded + failed, pending.size, indexing = false))
         }
         if (dirty.isDirty()) {
-            onProgress(pending.size, total)
+            onProgress(UploadProgress(pending.size, pending.size, indexing = true))
             // Clear before building so a change made during the upload re-marks it; restore on failure.
             dirty.clear()
             try {
@@ -214,7 +224,6 @@ class BackupRepository @Inject constructor(
                 failed++
             }
         }
-        onProgress(total, total)
         return BackupResult(uploaded, failed)
     }
 
@@ -231,7 +240,7 @@ class BackupRepository @Inject constructor(
      * lacks (local data wins), and re-encrypt each missing file blob into the vault with the
      * DEVICE key. A failing entry is skipped and counted. [RestoreResult.restored] counts entries.
      */
-    suspend fun restoreMissing(token: String, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): RestoreResult {
+    suspend fun restoreMissing(token: String, onProgress: (RestoreProgress) -> Unit = {}): RestoreResult {
         val aead = crypto.loadStreamingAead() ?: error("Backup is not set up")
         val catalogFile = drive.findByName(token, CATALOG_NAME) ?: return RestoreResult(0, 0)
         val snapshot = try {
@@ -258,22 +267,31 @@ class BackupRepository @Inject constructor(
         val localFiles = entries.getAllFileIds().toSet()
         val todo = snapshot.entries.filter { entries.getDetail(it.entry.id) == null }
 
+        val filesTotal = todo.sumOf { it.files.size }
         var restored = 0
         var failed = 0
-        todo.forEachIndexed { i, item ->
-            onProgress(i, todo.size)
+        var filesDone = 0
+        var docsDone = 0
+        var restoredFiles = 0
+        onProgress(RestoreProgress(0, todo.size, 0, filesTotal))
+        todo.forEach { item ->
             try {
-                restoreEntry(token, aead, item, blobs, localFiles)
+                restoreEntry(token, aead, item, blobs, localFiles) {
+                    filesDone++
+                    onProgress(RestoreProgress(docsDone, todo.size, filesDone, filesTotal))
+                }
                 restored++
+                restoredFiles += item.files.size
             } catch (e: DriveException) {
                 if (e.code == 401) throw e
                 failed++
             } catch (e: Exception) {
                 failed++ // corrupt, tampered, wrong key, or unreadable: skip it, keep going
             }
+            docsDone++
+            onProgress(RestoreProgress(docsDone, todo.size, filesDone, filesTotal))
         }
-        onProgress(todo.size, todo.size)
-        return RestoreResult(restored, failed)
+        return RestoreResult(restored, failed, files = restoredFiles)
     }
 
     private suspend fun restoreEntry(
@@ -282,6 +300,7 @@ class BackupRepository @Inject constructor(
         item: CatalogEntry,
         blobs: Map<String, String>,
         localFiles: Set<String>,
+        onFileDone: () -> Unit,
     ) {
         val stored = mutableListOf<String>() // vault files created by this attempt
         var saved = false
@@ -294,7 +313,7 @@ class BackupRepository @Inject constructor(
                     val size = restoreBlob(token, aead, driveId, f, item.entry.id)
                     stored += f.id
                     DraftFile(f.id, f.label, f.mimeType, size)
-                }
+                }.also { onFileDone() }
             }
             val e = item.entry
             val result = entries.create(

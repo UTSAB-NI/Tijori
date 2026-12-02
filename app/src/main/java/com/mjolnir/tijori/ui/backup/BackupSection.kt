@@ -68,8 +68,9 @@ fun BackupSection(viewModel: BackupViewModel = hiltViewModel()) {
     BackupPanel(
         phase = state.phase,
         busy = state.busy,
-        syncedDocs = state.syncedDocs,
-        totalDocs = state.totalDocs,
+        documents = state.documents,
+        syncedFiles = state.syncedFiles,
+        totalFiles = state.totalFiles,
         lastSyncMillis = sync.lastSyncMillis,
         syncError = sync.error,
         progress = state.progress,
@@ -103,8 +104,9 @@ fun BackupSection(viewModel: BackupViewModel = hiltViewModel()) {
 private fun BackupPanel(
     phase: BackupPhase,
     busy: Boolean,
-    syncedDocs: Int,
-    totalDocs: Int,
+    documents: Int,
+    syncedFiles: Int,
+    totalFiles: Int,
     lastSyncMillis: Long?,
     syncError: String?,
     progress: BackupProgress?,
@@ -135,7 +137,7 @@ private fun BackupPanel(
             ) { targetPhase ->
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                     if (targetPhase == BackupPhase.READY) {
-                        Text("$syncedDocs of $totalDocs documents backed up")
+                        Text(BackupText.status(documents, syncedFiles, totalFiles))
                         lastSyncMillis?.let {
                             Text(
                                 "Auto-backup is on · last synced " + DateUtils.getRelativeTimeSpanString(

@@ -34,8 +34,9 @@ data class BackupUiState(
     val progress: BackupProgress? = null,
     val message: String? = null,
     val error: String? = null,
-    val totalDocs: Int = 0,
-    val syncedDocs: Int = 0,
+    val documents: Int = 0,
+    val totalFiles: Int = 0,
+    val syncedFiles: Int = 0,
     val consent: IntentSender? = null,
 )
 
@@ -66,7 +67,8 @@ class BackupViewModel @Inject constructor(
     private suspend fun refreshCounts() {
         val total = entries.getAllFileIds().size
         val unsynced = entries.getUnsyncedFiles().size
-        _state.update { it.copy(totalDocs = total, syncedDocs = total - unsynced) }
+        val documents = entries.getEntryCount()
+        _state.update { it.copy(documents = documents, totalFiles = total, syncedFiles = total - unsynced) }
     }
 
     fun startSetup() = withToken { token ->
@@ -113,33 +115,27 @@ class BackupViewModel @Inject constructor(
     fun restoreFromDrive() = withToken { token -> restore(token) }
 
     private suspend fun restore(token: String) {
-        val r = backup.restoreMissing(token) { done, total ->
-            _state.update { it.copy(progress = if (total > 0) BackupProgress("Restoring $done of $total…", done, total) else null) }
+        val r = backup.restoreMissing(token) { p ->
+            val (done, total) = BackupText.restoreFraction(p)
+            _state.update { it.copy(progress = if (total > 0) BackupProgress(BackupText.restoreProgress(p), done, total) else null) }
         }
         _state.update {
             it.copy(
                 progress = null,
-                message = when {
-                    r.failed > 0 -> "${r.restored} restored, ${r.failed} could not be restored"
-                    r.restored == 0 -> "Nothing to restore: this phone already has every backed-up document"
-                    else -> "${r.restored} document(s) restored"
-                },
+                message = BackupText.restoreResult(r),
             )
         }
     }
 
     private suspend fun uploadPending(token: String) {
-        val r = backup.backupAllPending(token) { done, total ->
-            _state.update { it.copy(progress = if (total > 0) BackupProgress("Uploading $done of $total…", done, total) else null) }
+        val r = backup.backupAllPending(token) { p ->
+            val (done, total) = BackupText.uploadFraction(p)
+            _state.update { it.copy(progress = BackupProgress(BackupText.uploadProgress(p), done, total)) }
         }
         _state.update {
             it.copy(
                 progress = null,
-                message = when {
-                    r.failed > 0 -> "${r.uploaded} uploaded, ${r.failed} failed. Try again."
-                    r.uploaded == 0 -> "Everything is already backed up"
-                    else -> "${r.uploaded} document(s) backed up"
-                },
+                message = BackupText.uploadResult(r),
             )
         }
     }
