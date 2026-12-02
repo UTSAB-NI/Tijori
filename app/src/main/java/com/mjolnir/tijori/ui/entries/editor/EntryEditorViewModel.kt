@@ -16,7 +16,10 @@ import com.mjolnir.tijori.domain.repository.FolderRepository
 import com.mjolnir.tijori.domain.repository.PersonRepository
 import com.mjolnir.tijori.domain.model.CategoryField
 import com.mjolnir.tijori.domain.repository.CategoryFieldRepository
+import com.mjolnir.tijori.data.ocr.OcrEngine
 import com.mjolnir.tijori.domain.rules.DocumentNames
+import com.mjolnir.tijori.domain.rules.DocumentTextParser
+import com.mjolnir.tijori.domain.rules.ParsedText
 import com.mjolnir.tijori.domain.rules.FieldRules
 import com.mjolnir.tijori.domain.rules.EntryLimits
 import com.mjolnir.tijori.domain.rules.NameCheck
@@ -69,6 +72,7 @@ class EntryEditorViewModel @AssistedInject constructor(
     private val folderRepository: FolderRepository,
     private val fieldRepository: CategoryFieldRepository,
     private val importer: FileImporter,
+    private val ocr: OcrEngine,
     private val thumbnails: EntryThumbnailLoader,
     private val syncScheduler: SyncScheduler,
     private val prefs: EntryUiPrefs,
@@ -111,6 +115,7 @@ class EntryEditorViewModel @AssistedInject constructor(
     // Files encrypted into the vault by this editor but not saved yet. Main-thread owned.
     private val staged = mutableSetOf<String>()
     private val removedExisting = mutableSetOf<String>()
+    private val readings = mutableMapOf<String, ParsedText>()
 
     // Edited pages: new (staged) file id -> the saved file it replaced, so a failed save can put the original back.
     private val replaced = mutableMapOf<String, EditorFile>()
@@ -195,6 +200,28 @@ class EntryEditorViewModel @AssistedInject constructor(
     }
 
     fun onTitleChange(value: String) = _state.update { it.copy(title = value, titleEdited = true, message = null) }
+    fun onHideSuggestions() = _state.update { it.copy(suggestionsHidden = true) }
+
+    /** Reads the new files in the background and merges what they say into [EntryEditorState.ocr]. */
+    private fun readFiles(files: List<EditorFile>) {
+        val todo = files.filter { it.fileId !in readings && (it.mimeType == "application/pdf" || it.mimeType.startsWith("image/")) }
+        if (todo.isEmpty()) return
+        todo.forEach { readings[it.fileId] = ParsedText() } // claimed, so it is read once
+        _state.update { it.copy(isReading = true) }
+        viewModelScope.launch {
+            for (file in todo) {
+                val text = ocr.readText(file.fileId, file.mimeType)
+                val parsed = DocumentTextParser.parse(text, java.time.LocalDate.now())
+                if (file.fileId in readings) readings[file.fileId] = parsed
+                _state.update { s ->
+                    val present = s.files.map { it.fileId }.toSet()
+                    s.copy(ocr = ParsedText.merge(readings.filterKeys { it in present }.values.toList()), suggestionsHidden = false)
+                }
+            }
+            _state.update { it.copy(isReading = false) }
+        }
+    }
+
     fun onUseAutomaticName() = _state.update { useAutomaticName(it) }
     fun onNoteChange(value: String) = _state.update { it.copy(note = value.take(EntryLimits.MAX_NOTE)) }
     fun onOwnerChange(id: String) = _state.update { it.copy(ownerId = id) }
@@ -270,9 +297,11 @@ class EntryEditorViewModel @AssistedInject constructor(
                         return@launch
                     }
                     staged.add(outcome.file.fileId)
+                    readings.remove(old.fileId)
                     _state.update { s ->
                         s.copy(files = s.files.mapIndexed { i, f -> if (i == current) outcome.file.copy(label = f.label) else f })
                     }
+                    readFiles(listOf(outcome.file))
                     if (old.isNew) {
                         staged.remove(old.fileId)
                         // Editing a page that already replaced a saved one: the saved original is still the fallback.
@@ -304,7 +333,12 @@ class EntryEditorViewModel @AssistedInject constructor(
     fun onRemoveFile(index: Int) {
         if (saveInFlight) return
         val file = _state.value.files.getOrNull(index) ?: return
-        _state.update { it.copy(files = removeFileAt(it.files, index)) }
+        readings.remove(file.fileId)
+        _state.update { s ->
+            val remaining = removeFileAt(s.files, index)
+            val present = remaining.map { it.fileId }.toSet()
+            s.copy(files = remaining, ocr = ParsedText.merge(readings.filterKeys { it in present }.values.toList()))
+        }
         if (file.isNew) {
             replaced.remove(file.fileId) // the user removed the page: the original stays removed too
             staged.remove(file.fileId)
@@ -381,6 +415,7 @@ class EntryEditorViewModel @AssistedInject constructor(
                         } else {
                             staged.add(outcome.file.fileId)
                             _state.update { it.copy(files = addFile(it.files, outcome.file)) }
+                            readFiles(listOf(outcome.file))
                         }
                         is ImportOutcome.Rejected -> rejection = rejection ?: outcome.reason
                         ImportOutcome.Failed -> failed = true

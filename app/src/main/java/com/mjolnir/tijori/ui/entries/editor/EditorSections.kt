@@ -1,5 +1,8 @@
 package com.mjolnir.tijori.ui.entries.editor
 
+import com.mjolnir.tijori.domain.rules.SuggestionTarget
+import com.mjolnir.tijori.domain.rules.Suggestion
+import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -471,5 +474,63 @@ internal fun SaveBar(
                 }
             }
         }
+    }
+}
+
+/** Reading progress, then tap-to-apply chips for what was read from the added files. Nothing is applied by itself. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SuggestionsSection(
+    reading: Boolean,
+    suggestions: List<Suggestion>,
+    onApply: (SuggestionTarget) -> Unit,
+    onHide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = TijoriTheme.spacing
+    if (!reading && suggestions.isEmpty()) return
+    VaultCard(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(spacing.lg), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (reading) "Reading the document\u2026" else "Found in your document",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                if (reading) {
+                    CircularProgressIndicator(modifier = Modifier.size(SpinnerSize), strokeWidth = SpinnerStroke)
+                } else {
+                    TextButton(onClick = onHide) { Text("Hide") }
+                }
+            }
+            if (suggestions.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                ) {
+                    suggestions.forEach { s ->
+                        AssistChip(onClick = { onApply(s.target) }, label = { Text(suggestionLabel(s.target)) })
+                    }
+                }
+                Text(
+                    "Read on this phone. Tap a value to use it, and check it against the document first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private val SuggestionDateFormat: java.time.format.DateTimeFormatter =
+    java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+
+private fun suggestionLabel(target: SuggestionTarget): String = when (target) {
+    is SuggestionTarget.DocDate -> "Document date \u00B7 ${target.date.format(SuggestionDateFormat)}"
+    is SuggestionTarget.ExpiryDate -> "Expiry \u00B7 ${target.date.format(SuggestionDateFormat)}"
+    is SuggestionTarget.Amount -> "Amount \u00B7 ${com.mjolnir.tijori.domain.rules.DocumentNames.format(target.minor)}"
+    is SuggestionTarget.Field -> {
+        val shown = if (target.isDate) runCatching { java.time.LocalDate.parse(target.value).format(SuggestionDateFormat) }.getOrDefault(target.value) else target.value
+        "${target.label} \u00B7 $shown"
     }
 }

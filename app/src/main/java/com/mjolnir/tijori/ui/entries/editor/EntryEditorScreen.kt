@@ -1,5 +1,7 @@
 package com.mjolnir.tijori.ui.entries.editor
 
+import com.mjolnir.tijori.domain.rules.SuggestionTarget
+import com.mjolnir.tijori.domain.rules.Suggestions
 import com.mjolnir.tijori.domain.rules.DocumentNames
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -218,6 +220,7 @@ fun EntryEditorScreen(
                 onPickFiles = pickFiles,
                 onScan = onScan,
                 onUseAutomaticName = viewModel::onUseAutomaticName,
+                onHideSuggestions = viewModel::onHideSuggestions,
                 onSavePrefix = viewModel::savePrefix,
                 onLabelChange = viewModel::onLabelChange,
                 onMoveFile = viewModel::onMoveFile,
@@ -273,6 +276,7 @@ private fun EditorContent(
     onMoveFile: (Int, Int) -> Unit,
     onRemoveFile: (Int) -> Unit,
     onUseAutomaticName: () -> Unit,
+    onHideSuggestions: () -> Unit,
     onSavePrefix: (PrefixKind, String) -> Unit,
     loadThumbnail: suspend (String, String) -> android.graphics.Bitmap?,
     loadForEdit: suspend (String) -> android.graphics.Bitmap?,
@@ -318,6 +322,25 @@ private fun EditorContent(
             loadThumbnail = loadThumbnail,
             loadForEdit = loadForEdit,
             onPageEdited = onPageEdited,
+        )
+
+        val fieldsForSuggestions = remember(categoryFields, state.categoryId) {
+            categoryFields.filter { it.categoryId == state.categoryId }.sortedBy { it.sortOrder }
+        }
+        val allSuggestions = remember(state.ocr, fieldsForSuggestions) { Suggestions.build(state.ocr, fieldsForSuggestions) }
+        val suggestions = remember(state, allSuggestions) { visibleSuggestions(state, allSuggestions) }
+        SuggestionsSection(
+            reading = state.isReading,
+            suggestions = suggestions,
+            onApply = { target ->
+                when (target) {
+                    is SuggestionTarget.DocDate -> onDocDayChange(target.date.toEpochDay())
+                    is SuggestionTarget.ExpiryDate -> onExpiryChange(target.date.toEpochDay())
+                    is SuggestionTarget.Amount -> onAmountChange(DocumentNames.amountToInput(target.minor))
+                    is SuggestionTarget.Field -> onFieldChange(target.fieldId, target.value)
+                }
+            },
+            onHide = onHideSuggestions,
         )
 
         SectionLabel("Where it goes")

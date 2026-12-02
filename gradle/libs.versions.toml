@@ -8,6 +8,7 @@ room = "2.8.5"
 sqlcipher = "4.21.0"
 androidxSqlite = "2.7.0"
 mlkitDocumentScanner = "16.0.0"
+mlkitTextRecognition = "16.0.1"
 tink = "1.24.0"
 exifinterface = "1.4.2"
 biometric = "1.1.0"
@@ -60,6 +61,7 @@ androidx-room-compiler = { group = "androidx.room", name = "room-compiler", vers
 
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
 androidx-sqlite = { group = "androidx.sqlite", name = "sqlite", version.ref = "androidxSqlite" }
+mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 play-services-mlkit-document-scanner = { group = "com.google.android.gms", name = "play-services-mlkit-document-scanner", version.ref = "mlkitDocumentScanner" }
 
 tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tink" }

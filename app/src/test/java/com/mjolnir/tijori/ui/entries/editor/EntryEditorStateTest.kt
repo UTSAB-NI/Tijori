@@ -218,3 +218,24 @@ class FailedSaveRestoreTest {
         assertTrue(restored.isEmpty())
     }
 }
+
+class SuggestionVisibilityTest {
+    private val target = com.mjolnir.tijori.domain.rules.SuggestionTarget.ExpiryDate(java.time.LocalDate.of(2030, 7, 1))
+    private val all = listOf(com.mjolnir.tijori.domain.rules.Suggestion(target))
+
+    @Test
+    fun appliedAndHiddenSuggestionsAreNotShown() {
+        assertEquals(1, visibleSuggestions(EntryEditorState(), all).size)
+        assertTrue(visibleSuggestions(EntryEditorState(expiryDay = java.time.LocalDate.of(2030, 7, 1).toEpochDay()), all).isEmpty())
+        assertTrue(visibleSuggestions(EntryEditorState(suggestionsHidden = true), all).isEmpty())
+    }
+
+    @Test
+    fun amountAndFieldValuesCountAsApplied() {
+        val amount = com.mjolnir.tijori.domain.rules.SuggestionTarget.Amount(185_000)
+        assertTrue(isApplied(EntryEditorState(amountText = "1,850.00"), amount))
+        val f = com.mjolnir.tijori.domain.rules.SuggestionTarget.Field("n", "Licence number", "MH12", false)
+        assertTrue(isApplied(EntryEditorState(fieldValues = mapOf("n" to " MH12 ")), f))
+        assertFalse(isApplied(EntryEditorState(fieldValues = mapOf("n" to "OTHER")), f))
+    }
+}

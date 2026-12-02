@@ -10,6 +10,9 @@ import com.mjolnir.tijori.domain.model.SaveResult
 import com.mjolnir.tijori.domain.model.SupersedeDecision
 import com.mjolnir.tijori.domain.rules.EntryLimits
 import com.mjolnir.tijori.domain.rules.DocumentNames
+import com.mjolnir.tijori.domain.rules.ParsedText
+import com.mjolnir.tijori.domain.rules.Suggestion
+import com.mjolnir.tijori.domain.rules.SuggestionTarget
 import com.mjolnir.tijori.domain.rules.EntryRules
 import com.mjolnir.tijori.domain.rules.FileLabels
 import java.time.LocalDate
@@ -48,6 +51,12 @@ data class EntryEditorState(
     /** Name the app would give when [title] is left blank ("" when no prefix applies). */
     val autoTitle: String = "",
     val files: List<EditorFile> = emptyList(),
+    /** Dates, amounts and numbers read from the added files (merged); suggestions are derived from it. */
+    val ocr: ParsedText = ParsedText(),
+    /** Files are being read right now. */
+    val isReading: Boolean = false,
+    /** The user closed the suggestions card; a newly read file shows it again. */
+    val suggestionsHidden: Boolean = false,
     val isSaving: Boolean = false,
     val isImporting: Boolean = false,
     val message: String? = null,
@@ -213,3 +222,15 @@ fun supersedeOfferFor(isNew: Boolean, result: SaveResult): SupersedeOffer? =
 /** Ask for notification permission only the first time an expiry date goes from unset to set. */
 fun shouldRequestNotificationPermission(previousExpiryDay: Long?, newExpiryDay: Long?, alreadyAsked: Boolean): Boolean =
     !alreadyAsked && previousExpiryDay == null && newExpiryDay != null
+
+/** True when the editor already holds the value [target] would write, so the suggestion is not offered again. */
+fun isApplied(state: EntryEditorState, target: SuggestionTarget): Boolean = when (target) {
+    is SuggestionTarget.DocDate -> state.docDay == target.date.toEpochDay()
+    is SuggestionTarget.ExpiryDate -> state.expiryDay == target.date.toEpochDay()
+    is SuggestionTarget.Amount -> DocumentNames.parseAmountMinor(state.amountText) == target.minor
+    is SuggestionTarget.Field -> state.fieldValues[target.fieldId]?.trim() == target.value
+}
+
+/** The suggestions still worth showing: not hidden, not already applied. */
+fun visibleSuggestions(state: EntryEditorState, all: List<Suggestion>): List<Suggestion> =
+    if (state.suggestionsHidden) emptyList() else all.filterNot { isApplied(state, it.target) }

@@ -1,0 +1,72 @@
+package com.mjolnir.tijori.domain.rules
+
+import com.mjolnir.tijori.domain.model.CategoryField
+import com.mjolnir.tijori.domain.model.FieldKind
+import java.time.LocalDate
+import java.util.Locale
+
+/** Where applying a suggestion writes. */
+sealed interface SuggestionTarget {
+    data class DocDate(val date: LocalDate) : SuggestionTarget
+    data class ExpiryDate(val date: LocalDate) : SuggestionTarget
+    data class Amount(val minor: Long) : SuggestionTarget
+
+    /** [value] is typed text, or an ISO date for date fields. */
+    data class Field(val fieldId: String, val label: String, val value: String, val isDate: Boolean) : SuggestionTarget
+}
+
+/** One tap-to-apply value read from a document. */
+data class Suggestion(val target: SuggestionTarget)
+
+/** Turns parsed text into the few suggestions worth showing for a category's fields. */
+object Suggestions {
+    private const val MAX_TOTAL = 10
+
+    fun build(parsed: ParsedText, fields: List<CategoryField>): List<Suggestion> {
+        val out = LinkedHashSet<SuggestionTarget>()
+        val byKind = parsed.dates.groupBy { it.kind }
+        val documentDates = byKind[DateKind.Document].orEmpty().ifEmpty { byKind[DateKind.Other].orEmpty() }
+        documentDates.map { it.date }.distinct().take(2).forEach { out += SuggestionTarget.DocDate(it) }
+        byKind[DateKind.Expiry].orEmpty().map { it.date }.distinct().take(2).forEach { out += SuggestionTarget.ExpiryDate(it) }
+        parsed.amounts.take(2).forEach { out += SuggestionTarget.Amount(it.minor) }
+
+        val usedCodes = mutableSetOf<String>()
+        fields.forEach { field ->
+            when (field.kind) {
+                FieldKind.Date -> {
+                    val label = field.label.lowercase(Locale.ROOT)
+                    val kind = when {
+                        BIRTH.containsMatchIn(label) -> DateKind.Birth
+                        EXPIRY.containsMatchIn(label) -> DateKind.Expiry
+                        else -> DateKind.Document
+                    }
+                    parsed.dates.filter { it.kind == kind }.map { it.date }.distinct().take(1).forEach {
+                        out += SuggestionTarget.Field(field.id, field.label, it.toString(), isDate = true)
+                    }
+                }
+                FieldKind.Text, FieldKind.Number -> {
+                    val words = labelStems(field.label)
+                    val labelled = parsed.codes.filter { c -> words.any { w -> c.context.contains(w) } }.take(2)
+                    val picked = when {
+                        labelled.isNotEmpty() -> labelled
+                        field.kind == FieldKind.Number -> parsed.codes.filter { it.value !in usedCodes }.take(2)
+                        else -> emptyList()
+                    }
+                    picked.forEach { c ->
+                        usedCodes += c.value
+                        out += SuggestionTarget.Field(field.id, field.label, c.value, isDate = false)
+                    }
+                }
+            }
+        }
+        return out.take(MAX_TOTAL).map { Suggestion(it) }
+    }
+
+    /** Words of a field label reduced to 5-letter stems ("Licence number" -> "licen", "numbe"), ignoring short words. */
+    private fun labelStems(label: String): List<String> =
+        label.lowercase(Locale.ROOT).split(Regex("""[^a-z]+""")).filter { it.length >= 4 && it !in STOP }.map { it.take(5) }
+
+    private val STOP = setOf("number", "code", "issued", "from", "name", "date", "authority", "office", "class", "doctor", "hospital")
+    private val BIRTH = Regex("""birth|dob""")
+    private val EXPIRY = Regex("""expir|valid|renew|due""")
+}
