@@ -1,12 +1,28 @@
 package com.mjolnir.tijori.data.repository
 
 import android.content.Context
-import com.mjolnir.tijori.data.remote.drive.BackupDocHeader
+import com.mjolnir.tijori.data.remote.drive.FileHeader
+import com.mjolnir.tijori.data.vault.CatalogDirtyFlag
+import com.mjolnir.tijori.data.vault.backup.CatalogCodec
+import com.mjolnir.tijori.data.vault.backup.CatalogEntry
+import com.mjolnir.tijori.data.vault.backup.CatalogSnapshot
+import com.mjolnir.tijori.domain.model.DraftFile
+import com.mjolnir.tijori.domain.model.EntryDraft
+import com.mjolnir.tijori.domain.model.EntryFile
+import com.mjolnir.tijori.domain.model.EntryFilter
+import com.mjolnir.tijori.domain.model.SaveResult
+import com.mjolnir.tijori.domain.model.SupersedeDecision
+import com.mjolnir.tijori.domain.repository.CategoryRepository
+import com.mjolnir.tijori.domain.repository.EntryRepository
+import com.mjolnir.tijori.domain.repository.FolderRepository
+import com.mjolnir.tijori.domain.repository.PersonRepository
+import com.google.crypto.tink.StreamingAead
+import kotlinx.coroutines.flow.first
+import java.io.DataInputStream
+import java.time.LocalDate
 import com.mjolnir.tijori.data.remote.drive.BackupMeta
 import com.mjolnir.tijori.data.remote.drive.DriveClient
 import com.mjolnir.tijori.data.remote.drive.DriveException
-import com.mjolnir.tijori.domain.model.Document
-import com.mjolnir.tijori.domain.repository.DocRepository
 import com.mjolnir.tijori.security.BackupCrypto
 import com.mjolnir.tijori.security.SecureFileStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -17,8 +33,10 @@ import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,13 +44,16 @@ data class BackupResult(val uploaded: Int, val failed: Int)
 data class RestoreResult(val restored: Int, val failed: Int)
 
 /**
- * Drive layout (all inside the hidden appDataFolder):
+ * Drive layout (all inside the hidden appDataFolder), backup format v1:
  *
  *   tijori-backup-meta.json   plaintext: KDF params + salt + passphrase check value
- *   doc-<uuid>.tbk            ciphertext: [header JSON (name, category...)] + [file bytes],
- *                             encrypted with the passphrase-derived backup key
+ *   tijori-catalog.tbk        ciphertext (AAD "catalog-v1"): persons, categories, folders, entries
+ *                             and their file lists, as one JSON document
+ *   file-<fileId>.tbk         ciphertext (AAD = fileId): [header JSON] + [file bytes]
  *
- * Google only ever sees random-looking bytes and document UUIDs.
+ * Blobs carry appProperties {kind: "file"|"catalog", fileId}. Google only ever sees
+ * random-looking bytes and random ids. Single-writer assumption; deletions made on another
+ * device are not propagated.
  */
 @Singleton
 class BackupRepository @Inject constructor(
@@ -40,7 +61,11 @@ class BackupRepository @Inject constructor(
     private val drive: DriveClient,
     private val crypto: BackupCrypto,
     private val fileStore: SecureFileStore,
-    private val docs: DocRepository,
+    private val entries: EntryRepository,
+    private val persons: PersonRepository,
+    private val categories: CategoryRepository,
+    private val folders: FolderRepository,
+    private val dirty: CatalogDirtyFlag,
     private val json: Json,
 ) {
     val isSetUp: Boolean get() = crypto.hasKey()
@@ -63,6 +88,7 @@ class BackupRepository @Inject constructor(
             )
             drive.createFile(token, META_NAME, emptyMap(), json.encodeToString(meta).toRequestBody(JSON))
             crypto.saveKey(key)
+            dirty.markDirty() // the first sync must publish the catalog
         } finally {
             key.fill(0)
         }
@@ -76,6 +102,7 @@ class BackupRepository @Inject constructor(
         return try {
             if (crypto.checkVerifier(key, meta.verifier)) {
                 crypto.saveKey(key)
+                dirty.markDirty()
                 true
             } else false
         } finally {
@@ -83,86 +110,160 @@ class BackupRepository @Inject constructor(
         }
     }
 
-    suspend fun backupDocument(token: String, doc: Document) {
-        val aead = crypto.loadStreamingAead() ?: error("Backup is not set up")
+    /** Encrypts [writeBody] with the backup key and uploads it under [name]; returns the Drive file id. */
+    private suspend fun uploadEncrypted(
+        token: String,
+        aead: StreamingAead,
+        name: String,
+        aad: String,
+        props: Map<String, String>,
+        writeBody: (DataOutputStream) -> Unit,
+    ): String {
         val dir = File(context.cacheDir, SecureFileStore.BACKUP_DIR).apply { mkdirs() }
-        val tmp = File(dir, "${doc.id}.tbk")
+        val tmp = File(dir, "${java.util.UUID.randomUUID()}.tbk")
         try {
-            // device-key decrypt -> backup-key encrypt, streamed. Plaintext never touches disk.
             withContext(Dispatchers.IO) {
-                aead.newEncryptingStream(tmp.outputStream(), doc.id.toByteArray()).use { enc ->
+                aead.newEncryptingStream(tmp.outputStream(), aad.toByteArray()).use { enc ->
                     val out = DataOutputStream(enc)
-                    val header = json.encodeToString(
-                        BackupDocHeader(
-                            id = doc.id,
-                            name = doc.name,
-                            category = doc.category.name,
-                            mimeType = doc.mimeType,
-                            sizeBytes = doc.sizeBytes,
-                            createdAt = doc.createdAt.toEpochMilli(),
-                            updatedAt = doc.updatedAt.toEpochMilli(),
-                        ),
-                    ).toByteArray()
-                    out.writeInt(header.size)
-                    out.write(header)
-                    fileStore.openDecrypted(doc.id).use { it.copyTo(out) }
+                    writeBody(out)
                     out.flush()
                 }
             }
-            // If an earlier upload succeeded but we crashed before recording it, reuse it.
-            val fileId = drive.findByDocId(token, doc.id)?.id
-                ?: drive.createFile(token, "doc-${doc.id}.tbk", mapOf("docId" to doc.id, "v" to "1"), tmp.asRequestBody(OCTET))
-            docs.markSynced(doc.id, fileId)
+            return drive.createFile(token, name, props, tmp.asRequestBody(OCTET))
         } finally {
             tmp.delete()
         }
     }
 
+    private suspend fun backupFile(token: String, aead: StreamingAead, file: EntryFile) {
+        val fileId = file.id
+        // device-key decrypt -> backup-key encrypt, streamed. Plaintext never touches disk.
+        val driveId = findByFileId(token, fileId)?.id ?: uploadEncrypted(
+            token, aead, "file-$fileId.tbk", fileId, mapOf(KIND to KIND_FILE, FILE_ID to fileId),
+        ) { out ->
+            val header = CatalogCodec.encodeHeader(
+                FileHeader(
+                    fileId = fileId, entryId = file.entryId, label = file.label,
+                    mimeType = file.mimeType, sizeBytes = file.sizeBytes,
+                ),
+            )
+            out.writeInt(header.size)
+            out.write(header)
+            fileStore.openDecrypted(fileId).use { it.copyTo(out) }
+        }
+        entries.markFileSynced(fileId, driveId)
+    }
+
+    private suspend fun findByFileId(token: String, fileId: String) =
+        drive.listFiles(token, "appProperties has { key='$FILE_ID' and value='$fileId' } and trashed = false")
+            .firstOrNull()
+
+    private suspend fun buildSnapshot(): CatalogSnapshot {
+        val today = LocalDate.now()
+        val summaries = entries.observeSummaries(EntryFilter(), today).first() +
+            entries.observeSummaries(EntryFilter(archivedOnly = true), today).first()
+        return CatalogSnapshot(
+            persons = persons.observeAll().first(),
+            categories = categories.observeAll().first(),
+            folders = folders.observeAll().first(),
+            entries = summaries.mapNotNull { s ->
+                entries.getDetail(s.entry.id)?.let { CatalogEntry(it.summary.entry, it.files) }
+            },
+        )
+    }
+
+    private suspend fun uploadCatalog(token: String, aead: StreamingAead) {
+        val bytes = CatalogCodec.encode(buildSnapshot())
+        val old = drive.listFiles(token, "name = '$CATALOG_NAME' and trashed = false")
+        // Upload first, then remove older copies: a crash in between never loses the catalog.
+        uploadEncrypted(token, aead, CATALOG_NAME, CatalogCodec.CATALOG_AAD, mapOf(KIND to KIND_CATALOG)) { it.write(bytes) }
+        old.forEach { drive.delete(token, it.id) }
+    }
+
+    /** Order: unsynced file blobs, then the catalog if metadata changed. Never logs content. */
     suspend fun backupAllPending(token: String, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): BackupResult {
-        val pending = docs.getUnsynced()
+        val aead = crypto.loadStreamingAead() ?: error("Backup is not set up")
+        val pending = entries.getUnsyncedFiles()
+        val total = pending.size + if (dirty.isDirty()) 1 else 0
         var uploaded = 0
         var failed = 0
-        pending.forEachIndexed { i, doc ->
-            onProgress(i, pending.size)
+        pending.forEachIndexed { i, file ->
+            onProgress(i, total)
             try {
-                backupDocument(token, doc)
+                backupFile(token, aead, file)
                 uploaded++
             } catch (e: DriveException) {
                 if (e.code == 401) throw e // token expired: abort so the caller can re-authorize
                 failed++
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 failed++
             }
         }
-        onProgress(pending.size, pending.size)
+        if (dirty.isDirty()) {
+            onProgress(pending.size, total)
+            // Clear before building so a change made during the upload re-marks it; restore on failure.
+            dirty.clear()
+            try {
+                uploadCatalog(token, aead)
+            } catch (e: DriveException) {
+                dirty.markDirty()
+                if (e.code == 401) throw e
+                failed++
+            } catch (e: IOException) {
+                dirty.markDirty()
+                failed++
+            }
+        }
+        onProgress(total, total)
         return BackupResult(uploaded, failed)
     }
 
-    /** Delete from Drive the copies of documents that were deleted locally. */
+    /** Delete from Drive the copies of files that were deleted locally. */
     suspend fun syncPendingDeletions(token: String) {
-        for (driveFileId in docs.getPendingDeletions()) {
+        for (driveFileId in entries.getPendingDeletions()) {
             drive.delete(token, driveFileId) // 404 (already gone) counts as success
-            docs.clearPendingDeletion(driveFileId)
+            entries.clearPendingDeletion(driveFileId)
         }
     }
 
     /**
-     * Restore: for every backup in Drive that this phone doesn't have, download it,
-     * decrypt with the backup key, and re-encrypt into the local vault with the DEVICE key.
+     * Restore: download the catalog, add the persons/categories/folders and entries this phone
+     * lacks (local data wins), and re-encrypt each missing file blob into the vault with the
+     * DEVICE key. A failing entry is skipped and counted. [RestoreResult.restored] counts entries.
      */
     suspend fun restoreMissing(token: String, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): RestoreResult {
         val aead = crypto.loadStreamingAead() ?: error("Backup is not set up")
-        val local = docs.getAllIds().toSet()
-        val pendingDelete = docs.getPendingDeletions().toSet()
-        val todo = drive.listFiles(token)
-            .filter { it.appProperties["docId"] != null && it.id !in pendingDelete && it.appProperties["docId"] !in local }
+        val catalogFile = drive.findByName(token, CATALOG_NAME) ?: return RestoreResult(0, 0)
+        val snapshot = try {
+            val enc = drive.downloadBytes(token, catalogFile.id)
+            val plain = withContext(Dispatchers.IO) {
+                aead.newDecryptingStream(ByteArrayInputStream(enc), CatalogCodec.CATALOG_AAD.toByteArray()).use { it.readBytes() }
+            }
+            CatalogCodec.decode(plain)
+        } catch (e: DriveException) {
+            throw e
+        } catch (e: Exception) {
+            return RestoreResult(0, 1) // tampered, wrong key or unreadable
+        }
+
+        snapshot.persons.forEach { persons.restore(it) }
+        snapshot.categories.forEach { categories.restore(it) }
+        snapshot.folders.forEach { folders.restore(it) }
+
+        val pendingDelete = entries.getPendingDeletions().toSet()
+        val blobs = drive.listFiles(token)
+            .filter { it.appProperties[KIND] == KIND_FILE && it.id !in pendingDelete }
+            .mapNotNull { f -> f.appProperties[FILE_ID]?.let { it to f.id } }
+            .toMap()
+        val localFiles = entries.getAllFileIds().toSet()
+        val todo = snapshot.entries.filter { entries.getDetail(it.entry.id) == null }
 
         var restored = 0
         var failed = 0
-        todo.forEachIndexed { i, file ->
+        todo.forEachIndexed { i, item ->
             onProgress(i, todo.size)
             try {
-                restoreOne(token, aead, file.id, file.appProperties.getValue("docId"))
+                restoreEntry(token, aead, item, blobs, localFiles)
                 restored++
             } catch (e: DriveException) {
                 if (e.code == 401) throw e
@@ -175,48 +276,67 @@ class BackupRepository @Inject constructor(
         return RestoreResult(restored, failed)
     }
 
-    private suspend fun restoreOne(token: String, aead: com.google.crypto.tink.StreamingAead, fileId: String, docId: String) {
-        val dir = File(context.cacheDir, SecureFileStore.BACKUP_DIR).apply { mkdirs() }
-        val tmp = File(dir, "$docId.restore.tbk")
+    private suspend fun restoreEntry(
+        token: String,
+        aead: StreamingAead,
+        item: CatalogEntry,
+        blobs: Map<String, String>,
+        localFiles: Set<String>,
+    ) {
+        val stored = mutableListOf<String>() // vault files created by this attempt
+        var saved = false
         try {
-            drive.download(token, fileId, tmp)
-            withContext(Dispatchers.IO) {
-                // AAD = docId: a blob moved under another id fails authentication here.
-                aead.newDecryptingStream(tmp.inputStream(), docId.toByteArray()).use { dec ->
-                    val input = java.io.DataInputStream(dec)
-                    val len = input.readInt()
-                    require(len in 1..MAX_HEADER_BYTES) { "Bad header" }
-                    val header = json.decodeFromString<BackupDocHeader>(String(ByteArray(len).also { input.readFully(it) }))
-                    require(header.id == docId) { "Header does not match document id" }
-                    require(header.mimeType == "application/pdf" || header.mimeType.startsWith("image/")) { "Unsupported type" }
-
-                    val stored = fileStore.encrypt(docId, input, MAX_RESTORE_BYTES)
-                    try {
-                        docs.save(
-                            Document(
-                                id = docId,
-                                name = header.name,
-                                category = runCatching { com.mjolnir.tijori.domain.model.DocCategory.valueOf(header.category) }
-                                    .getOrDefault(com.mjolnir.tijori.domain.model.DocCategory.OTHER),
-                                filePath = stored.file.absolutePath,
-                                mimeType = header.mimeType,
-                                sizeBytes = stored.plainSizeBytes,
-                                createdAt = java.time.Instant.ofEpochMilli(header.createdAt),
-                                updatedAt = java.time.Instant.ofEpochMilli(header.updatedAt),
-                                synced = true,
-                                driveFileId = fileId,
-                            ),
-                        )
-                    } catch (e: Exception) {
-                        fileStore.delete(docId)
-                        throw e
-                    }
+            val draftFiles = item.files.map { f ->
+                if (f.id in localFiles) {
+                    DraftFile(f.id, f.label, f.mimeType, f.sizeBytes)
+                } else {
+                    val driveId = blobs[f.id] ?: throw IOException("Blob missing")
+                    val size = restoreBlob(token, aead, driveId, f, item.entry.id)
+                    stored += f.id
+                    DraftFile(f.id, f.label, f.mimeType, size)
                 }
             }
-        } catch (e: Exception) {
-            // Never leave a half-restored vault file behind if no row references it.
-            if (docs.getDocument(docId) == null) fileStore.delete(docId)
-            throw e
+            val e = item.entry
+            val result = entries.create(
+                EntryDraft(
+                    id = e.id, title = e.title, ownerId = e.ownerId, categoryId = e.categoryId,
+                    folderId = e.folderId, docDate = e.docDate, expiryDate = e.expiryDate, note = e.note,
+                    pinned = e.pinned, archived = e.archived, files = draftFiles,
+                    supersede = SupersedeDecision.KeepBoth,
+                ),
+            )
+            if (result !is SaveResult.Saved) throw IOException("Entry rejected")
+            saved = true
+            item.files.forEach { f -> blobs[f.id]?.let { entries.markFileSynced(f.id, it) } }
+        } finally {
+            // Never leave vault files behind if no entry row references them.
+            if (!saved) stored.forEach { fileStore.delete(it) }
+        }
+    }
+
+    /** Downloads one blob, verifies AAD and header, stores it under the device key; returns plain size. */
+    private suspend fun restoreBlob(token: String, aead: StreamingAead, driveId: String, f: EntryFile, entryId: String): Long {
+        val dir = File(context.cacheDir, SecureFileStore.BACKUP_DIR).apply { mkdirs() }
+        val tmp = File(dir, "${f.id}.restore.tbk")
+        try {
+            drive.download(token, driveId, tmp)
+            return withContext(Dispatchers.IO) {
+                // AAD = fileId: a blob moved under another id fails authentication here.
+                aead.newDecryptingStream(tmp.inputStream(), f.id.toByteArray()).use { dec ->
+                    val input = DataInputStream(dec)
+                    val len = input.readInt()
+                    require(len in 1..MAX_HEADER_BYTES) { "Bad header" }
+                    val header = CatalogCodec.decodeHeader(ByteArray(len).also { input.readFully(it) })
+                    require(header.fileId == f.id && header.entryId == entryId) { "Header mismatch" }
+                    require(header.mimeType == "application/pdf" || header.mimeType.startsWith("image/")) { "Unsupported type" }
+                    val stored = fileStore.encrypt(f.id, input, MAX_RESTORE_BYTES)
+                    if (stored.plainSizeBytes != header.sizeBytes) {
+                        fileStore.delete(f.id)
+                        throw IOException("Size mismatch")
+                    }
+                    stored.plainSizeBytes
+                }
+            }
         } finally {
             tmp.delete()
         }
@@ -225,13 +345,19 @@ class BackupRepository @Inject constructor(
     /** Called on sign-out: forget the key and Drive links for this device. The Drive copy stays. */
     suspend fun disconnect() {
         crypto.clearKey()
-        docs.resetSyncState()
+        entries.resetSyncState()
+        dirty.markDirty() // a reconnect must publish the catalog again
     }
 
     private companion object {
         const val MAX_HEADER_BYTES = 64 * 1024
-        const val MAX_RESTORE_BYTES = 30L * 1024 * 1024
+        const val MAX_RESTORE_BYTES = 25L * 1024 * 1024
         const val META_NAME = "tijori-backup-meta.json"
+        const val CATALOG_NAME = "tijori-catalog.tbk"
+        const val KIND = "kind"
+        const val KIND_FILE = "file"
+        const val KIND_CATALOG = "catalog"
+        const val FILE_ID = "fileId"
         val JSON = "application/json".toMediaType()
         val OCTET = "application/octet-stream".toMediaType()
     }

@@ -1,0 +1,151 @@
+package com.mjolnir.tijori.ui.entries.editor
+
+import androidx.compose.runtime.Immutable
+import com.mjolnir.tijori.domain.model.Category
+import com.mjolnir.tijori.domain.model.DraftFile
+import com.mjolnir.tijori.domain.model.EntryDraft
+import com.mjolnir.tijori.domain.model.EntryValidationError
+import com.mjolnir.tijori.domain.model.SaveResult
+import com.mjolnir.tijori.domain.model.SupersedeDecision
+import com.mjolnir.tijori.domain.rules.EntryLimits
+import com.mjolnir.tijori.domain.rules.EntryRules
+import com.mjolnir.tijori.domain.rules.FileLabels
+import java.time.LocalDate
+
+/** One file slot of the editor, in display order. [isNew] files are staged (encrypted, not yet saved). */
+@Immutable
+data class EditorFile(
+    val fileId: String,
+    val label: String?,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val isNew: Boolean,
+)
+
+/** The soft "keeps one current entry" offer waiting for the user's answer. */
+@Immutable
+data class SupersedeOffer(val existingCount: Int)
+
+@Immutable
+data class EntryEditorState(
+    val isEditing: Boolean = false,
+    val isLoading: Boolean = false,
+    val title: String = "",
+    val ownerId: String? = null,
+    val categoryId: String? = null,
+    val folderId: String? = null,
+    val docDay: Long? = null,
+    val expiryDay: Long? = null,
+    val note: String = "",
+    val files: List<EditorFile> = emptyList(),
+    val isSaving: Boolean = false,
+    val isImporting: Boolean = false,
+    val message: String? = null,
+    val supersedeOffer: SupersedeOffer? = null,
+    val saved: Boolean = false,
+) {
+    val canSave: Boolean
+        get() = !isLoading && !isSaving && !isImporting && ownerId != null && categoryId != null &&
+            validate(this) == null
+}
+
+/** Why an incoming file was not added. */
+enum class FileRejection { NotSupported, TooLarge, TooMany, EntryTooLarge }
+
+fun isSupportedMime(mimeType: String): Boolean =
+    mimeType == "application/pdf" || mimeType.startsWith("image/")
+
+/** Checks one incoming file against the files already in the editor; null means it can be added. */
+fun rejectionFor(current: List<EditorFile>, mimeType: String, sizeBytes: Long): FileRejection? = when {
+    !isSupportedMime(mimeType) -> FileRejection.NotSupported
+    current.size >= EntryLimits.MAX_FILES -> FileRejection.TooMany
+    sizeBytes > EntryLimits.MAX_FILE_BYTES -> FileRejection.TooLarge
+    current.sumOf { it.sizeBytes } + sizeBytes.coerceAtLeast(0) > EntryLimits.MAX_ENTRY_BYTES ->
+        FileRejection.EntryTooLarge
+    else -> null
+}
+
+fun rejectionMessage(rejection: FileRejection): String = when (rejection) {
+    FileRejection.NotSupported -> "Only PDF and image files are supported"
+    FileRejection.TooLarge -> "A file is larger than 25 MB"
+    FileRejection.TooMany -> "An entry can hold at most ${EntryLimits.MAX_FILES} files"
+    FileRejection.EntryTooLarge -> "The files together are larger than 150 MB"
+}
+
+fun validationMessage(error: EntryValidationError): String = when (error) {
+    EntryValidationError.TitleEmpty -> "Enter a title"
+    EntryValidationError.TitleTooLong -> "The title is longer than ${EntryLimits.MAX_TITLE} characters"
+    EntryValidationError.NoteTooLong -> "The note is longer than ${EntryLimits.MAX_NOTE} characters"
+    EntryValidationError.TooFewFiles -> "Add at least one file"
+    EntryValidationError.TooManyFiles -> "An entry can hold at most ${EntryLimits.MAX_FILES} files"
+    EntryValidationError.FileTooLarge -> "A file is larger than 25 MB"
+    EntryValidationError.EntryTooLarge -> "The files together are larger than 150 MB"
+}
+
+fun EditorFile.toDraftFile() = DraftFile(fileId, FileLabels.sanitize(label), mimeType, sizeBytes)
+
+/** First validation problem of the editor content, or null when it can be saved. */
+fun validate(state: EntryEditorState): EntryValidationError? =
+    EntryRules.validateTitle(state.title)
+        ?: EntryRules.validateNote(state.note)
+        ?: EntryRules.validateFiles(state.files.map { it.toDraftFile() })
+
+fun toDraft(
+    entryId: String?,
+    state: EntryEditorState,
+    ownerId: String,
+    categoryId: String,
+    pinned: Boolean,
+    archived: Boolean,
+    supersede: SupersedeDecision,
+) = EntryDraft(
+    id = entryId,
+    title = state.title.trim(),
+    ownerId = ownerId,
+    categoryId = categoryId,
+    folderId = state.folderId,
+    docDate = state.docDay?.let(LocalDate::ofEpochDay),
+    expiryDate = state.expiryDay?.let(LocalDate::ofEpochDay),
+    note = state.note,
+    pinned = pinned,
+    archived = archived,
+    files = state.files.map { it.toDraftFile() },
+    supersede = supersede,
+)
+
+/** Appends [file]; the caller has already checked [rejectionFor]. */
+fun addFile(files: List<EditorFile>, file: EditorFile): List<EditorFile> = files + file
+
+fun removeFileAt(files: List<EditorFile>, index: Int): List<EditorFile> =
+    if (index in files.indices) files.filterIndexed { i, _ -> i != index } else files
+
+/** Moves the file at [from] by [delta] slots (-1 up, +1 down); out-of-range moves are ignored. */
+fun moveFile(files: List<EditorFile>, from: Int, delta: Int): List<EditorFile> {
+    val to = from + delta
+    if (from !in files.indices || to !in files.indices) return files
+    return files.toMutableList().apply { add(to, removeAt(from)) }
+}
+
+fun relabelFile(files: List<EditorFile>, index: Int, label: String?): List<EditorFile> =
+    if (index in files.indices) {
+        files.mapIndexed { i, f -> if (i == index) f.copy(label = label) else f }
+    } else {
+        files
+    }
+
+/** Label choices for the file list: presets of the category plus nothing else (custom text is free-form). */
+fun labelPresets(category: Category?, fileCount: Int): List<String> =
+    category?.let { FileLabels.presets(it, fileCount) } ?: FileLabels.presets(OtherPresetCategory, fileCount)
+
+private val OtherPresetCategory = Category(
+    id = "", name = "", iconKey = "", colorKey = "", keepsOne = false,
+    isDefault = false, isFallback = false, hidden = false, sortOrder = 0,
+)
+
+/** The soft rule is offered only for NEW entries; editing never shows it. */
+fun supersedeOfferFor(isNew: Boolean, result: SaveResult): SupersedeOffer? =
+    (result as? SaveResult.NeedsSupersedeOffer)?.takeIf { isNew }?.let { SupersedeOffer(it.existingEntryIds.size) }
+
+/** Ask for notification permission only the first time an expiry date goes from unset to set. */
+fun shouldRequestNotificationPermission(previousExpiryDay: Long?, newExpiryDay: Long?, alreadyAsked: Boolean): Boolean =
+    !alreadyAsked && previousExpiryDay == null && newExpiryDay != null

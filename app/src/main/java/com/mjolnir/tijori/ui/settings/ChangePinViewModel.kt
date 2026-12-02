@@ -24,6 +24,7 @@ data class ChangePinUiState(
     val lockoutSeconds: Long = 0,
     val busy: Boolean = false,
     val done: Boolean = false,
+    val errorTick: Int = 0,
 )
 
 @HiltViewModel
@@ -66,7 +67,11 @@ class ChangePinViewModel @Inject constructor(
                 ChangePinStep.CURRENT -> when (withContext(Dispatchers.Default) { pinStore.verify(entered) }) {
                     PinResult.Success -> _state.update { it.copy(busy = false, step = ChangePinStep.NEW) }
                     is PinResult.Wrong -> _state.update {
-                        it.copy(busy = false, message = "Wrong PIN · ${pinStore.attemptsLeftBeforeLockout()} attempt(s) left")
+                        it.copy(
+                            busy = false,
+                            message = "Wrong PIN · ${pinStore.attemptsLeftBeforeLockout()} attempt(s) left",
+                            errorTick = it.errorTick + 1,
+                        )
                     }
                     is PinResult.LockedOut -> {
                         _state.update { it.copy(busy = false) }

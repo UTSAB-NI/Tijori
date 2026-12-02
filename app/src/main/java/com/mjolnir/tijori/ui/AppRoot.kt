@@ -4,9 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -14,6 +11,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mjolnir.tijori.security.LockState
 import com.mjolnir.tijori.ui.lock.LockScreen
+import com.mjolnir.tijori.ui.motion.TijoriMotion
 import com.mjolnir.tijori.ui.navigation.TijoriNavHost
 
 /**
@@ -31,7 +29,7 @@ fun AppRoot(viewModel: AppViewModel = hiltViewModel()) {
     AnimatedContent(
         targetState = lock == LockState.UNLOCKED,
         transitionSpec = {
-            if (targetState) fadeIn() togetherWith fadeOut()
+            if (targetState) TijoriMotion.fadeThrough()
             else ContentTransform(EnterTransition.None, ExitTransition.None)
         },
         label = "lock-gate",

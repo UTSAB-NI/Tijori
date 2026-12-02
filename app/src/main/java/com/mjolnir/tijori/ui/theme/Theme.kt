@@ -1,31 +1,21 @@
 package com.mjolnir.tijori.ui.theme
 
-import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalContext
 
-private val DarkColorScheme = darkColorScheme(
-    primary = TealDark,
-    onPrimary = OnTealDark,
-    secondary = BrassDark,
-    background = BackgroundDark,
-    surface = BackgroundDark,
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = TealLight,
-    onPrimary = OnTealLight,
-    secondary = BrassLight,
-    background = BackgroundLight,
-    surface = BackgroundLight,
-)
+object TijoriTheme {
+    val spacing: Spacing
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalSpacing.current
+}
 
 @Composable
 fun TijoriTheme(
@@ -40,13 +30,16 @@ fun TijoriTheme(
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
 
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+        darkTheme -> TijoriDarkColors
+        else -> TijoriLightColors
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalSpacing provides Spacing()) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            shapes = TijoriShapes,
+            content = content
+        )
+    }
 }

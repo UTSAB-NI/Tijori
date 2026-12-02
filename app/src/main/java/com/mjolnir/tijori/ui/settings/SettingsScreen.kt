@@ -1,28 +1,28 @@
 package com.mjolnir.tijori.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,10 +30,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mjolnir.tijori.reminders.rememberNotificationPermissionRequester
 import com.mjolnir.tijori.security.SecurityPrefs
+import com.mjolnir.tijori.ui.components.BackNavigationIcon
+import com.mjolnir.tijori.ui.components.SettingsRow
+import com.mjolnir.tijori.ui.components.SettingsSectionHeader
+import com.mjolnir.tijori.ui.components.SwitchSettingsRow
+import com.mjolnir.tijori.ui.components.TijoriTopBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,88 +50,147 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onAccountClick: () -> Unit,
     onChangePinClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onCategoriesClick: () -> Unit = {},
+    onPeopleClick: () -> Unit = {},
+    onFoldersClick: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    val account by viewModel.account.collectAsStateWithLifecycle()
-    val autoBackup by viewModel.autoBackup.collectAsStateWithLifecycle()
-    val wifiOnly by viewModel.wifiOnly.collectAsStateWithLifecycle()
-    val biometric by viewModel.biometric.collectAsStateWithLifecycle()
-    val timeout by viewModel.lockTimeoutMs.collectAsStateWithLifecycle()
-    val blockShots by viewModel.blockScreenshots.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showTimeoutDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val permissionRequester = rememberNotificationPermissionRequester()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    // Backup is set up on the Account screen; re-read it each time this screen comes back.
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshBackupReady()
+        viewModel.refreshNotificationsGranted()
+        onPauseOrDispose { }
+    }
 
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
+            TijoriTopBar(
                 title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                },
+                navigationIcon = { BackNavigationIcon(onBack) },
+                scrollBehavior = scrollBehavior,
             )
         },
+        // The scrolling column applies the horizontal/bottom insets itself, so they are not counted twice.
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                ),
+        ) {
+            val account = state.account
+            SettingsSectionHeader("Organize")
+            SettingsRow(headlineContent = { Text("Categories") }, onClick = onCategoriesClick)
+            SettingsRow(headlineContent = { Text("People") }, onClick = onPeopleClick)
+            SettingsRow(headlineContent = { Text("Folders") }, onClick = onFoldersClick)
 
-            Header("Account")
-            ListItem(
+            HorizontalDivider()
+            SettingsSectionHeader("Account")
+            SettingsRow(
                 headlineContent = { Text(account?.displayName ?: account?.email ?: "Not signed in") },
+                onClick = onAccountClick,
                 supportingContent = {
-                    Text(if (account != null) "${account?.email} · manage backup" else "Sign in with Google to enable backup")
+                    Text(if (account != null) "${account.email} · manage backup" else "Sign in with Google to enable backup")
                 },
-                modifier = Modifier.clickable(onClick = onAccountClick),
             )
 
             HorizontalDivider()
-            Header("Backup")
-            val canAuto = viewModel.backupReady
-            SwitchRow(
+            SettingsSectionHeader("Backup")
+            val canAuto = state.backupReady
+            SwitchSettingsRow(
                 title = "Automatic backup",
                 subtitle = if (canAuto) "Back up new documents in the background" else "Set up encrypted backup in Account first",
-                checked = autoBackup && canAuto,
+                checked = state.autoBackup && canAuto,
+                onCheckedChange = viewModel::setAutoBackup,
                 enabled = canAuto,
-                onChange = viewModel::setAutoBackup,
             )
-            SwitchRow(
+            SwitchSettingsRow(
                 title = "Wi-Fi only",
                 subtitle = "Don't use mobile data for backups",
-                checked = wifiOnly,
-                enabled = canAuto && autoBackup,
-                onChange = viewModel::setWifiOnly,
+                checked = state.wifiOnly,
+                onCheckedChange = viewModel::setWifiOnly,
+                enabled = canAuto && state.autoBackup,
             )
 
             HorizontalDivider()
-            Header("Security")
-            ListItem(
+            SettingsSectionHeader("Reminders")
+            SwitchSettingsRow(
+                title = "Expiry reminders",
+                subtitle = "Get a notification 30 days, 7 days and on the day an entry expires",
+                checked = state.remindersEnabled,
+                onCheckedChange = { turnOn ->
+                    when (reminderToggleAction(turnOn, state.notificationsGranted)) {
+                        ReminderToggleAction.Apply -> viewModel.setRemindersEnabled(turnOn)
+                        ReminderToggleAction.RequestPermissionFirst -> permissionRequester.request {
+                            viewModel.setRemindersEnabled(true)
+                            viewModel.refreshNotificationsGranted()
+                        }
+                    }
+                },
+            )
+            if (state.reminderRowState == ReminderRowState.NeedsPermission) {
+                SettingsRow(
+                    headlineContent = { Text("Notifications are blocked") },
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    },
+                    supportingContent = { Text("Allow notifications for Tijori in system settings to receive reminders") },
+                )
+            }
+
+            HorizontalDivider()
+            SettingsSectionHeader("Security")
+            SettingsRow(
                 headlineContent = { Text("Change PIN") },
-                modifier = Modifier.clickable(onClick = onChangePinClick),
+                onClick = onChangePinClick,
             )
-            SwitchRow(
+            SwitchSettingsRow(
                 title = "Fingerprint unlock",
-                subtitle = if (viewModel.biometricAvailable) "Use a fingerprint instead of typing the PIN"
+                subtitle = if (state.biometricAvailable) "Use a fingerprint instead of typing the PIN"
                 else "No strong biometric enrolled on this phone",
-                checked = biometric && viewModel.biometricAvailable,
-                enabled = viewModel.biometricAvailable,
-                onChange = viewModel::setBiometric,
+                checked = state.biometric && state.biometricAvailable,
+                onCheckedChange = viewModel::setBiometric,
+                enabled = state.biometricAvailable,
             )
-            ListItem(
+            val timeout = state.lockTimeoutMs
+            SettingsRow(
                 headlineContent = { Text("Auto-lock") },
+                onClick = { showTimeoutDialog = true },
                 supportingContent = {
                     Text("After " + (SecurityPrefs.TIMEOUT_OPTIONS.firstOrNull { it.first == timeout }?.second ?: "${timeout / 1000} seconds") + " in the background")
                 },
-                modifier = Modifier.clickable { showTimeoutDialog = true },
             )
-            SwitchRow(
+            SwitchSettingsRow(
                 title = "Block screenshots",
                 subtitle = "Also hides the app in the recent-apps view",
-                checked = blockShots,
-                onChange = viewModel::setBlockScreenshots,
+                checked = state.blockScreenshots,
+                onCheckedChange = viewModel::setBlockScreenshots,
             )
 
             HorizontalDivider()
-            Header("About")
-            ListItem(headlineContent = { Text("Tijori") }, supportingContent = { Text("Version ${viewModel.versionName}") })
-            ListItem(
+            SettingsSectionHeader("About")
+            SettingsRow(
+                headlineContent = { Text("Tijori") },
+                supportingContent = { Text("Version ${viewModel.versionName}") },
+            )
+            SettingsRow(
                 headlineContent = { Text("How your documents are protected") },
                 supportingContent = {
                     Text(
@@ -142,13 +210,14 @@ fun SettingsScreen(
             text = {
                 Column {
                     SecurityPrefs.TIMEOUT_OPTIONS.forEach { (ms, label) ->
+                        val select = { viewModel.setLockTimeout(ms); showTimeoutDialog = false }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { viewModel.setLockTimeout(ms); showTimeoutDialog = false },
+                                .selectable(selected = ms == state.lockTimeoutMs, onClick = select, role = Role.RadioButton),
                         ) {
-                            RadioButton(selected = ms == timeout, onClick = { viewModel.setLockTimeout(ms); showTimeoutDialog = false })
+                            RadioButton(selected = ms == state.lockTimeoutMs, onClick = null)
                             Text(label)
                         }
                     }
@@ -157,24 +226,4 @@ fun SettingsScreen(
             confirmButton = { TextButton(onClick = { showTimeoutDialog = false }) { Text("Close") } },
         )
     }
-}
-
-@Composable
-private fun Header(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
-        modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) },
-    )
 }

@@ -1,0 +1,357 @@
+package com.mjolnir.tijori.ui.entries.editor
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mjolnir.tijori.data.vault.thumbnail.EntryThumbnailLoader
+import com.mjolnir.tijori.domain.model.Category
+import com.mjolnir.tijori.domain.model.Folder
+import com.mjolnir.tijori.domain.model.Person
+import com.mjolnir.tijori.domain.model.SaveResult
+import com.mjolnir.tijori.domain.model.SupersedeDecision
+import com.mjolnir.tijori.domain.repository.CategoryRepository
+import com.mjolnir.tijori.domain.repository.EntryRepository
+import com.mjolnir.tijori.domain.repository.FolderRepository
+import com.mjolnir.tijori.domain.repository.PersonRepository
+import com.mjolnir.tijori.domain.rules.EntryLimits
+import com.mjolnir.tijori.domain.rules.NameCheck
+import com.mjolnir.tijori.domain.rules.NameRules
+import com.mjolnir.tijori.security.AppLockManager
+import com.mjolnir.tijori.sync.SyncScheduler
+import com.mjolnir.tijori.ui.entries.shared.DEFAULT_CATEGORY_COLOR_KEY
+import com.mjolnir.tijori.ui.entries.shared.DEFAULT_CATEGORY_ICON_KEY
+import com.mjolnir.tijori.ui.entries.shared.EntryUiPrefs
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What the inline "create new..." dialog creates. */
+enum class CreateKind { Person, Category, Folder }
+
+@HiltViewModel(assistedFactory = EntryEditorViewModel.Factory::class)
+class EntryEditorViewModel @AssistedInject constructor(
+    @Assisted private val entryId: String?,
+    @Assisted private val preset: EditorPreset,
+    private val entries: EntryRepository,
+    private val categoryRepository: CategoryRepository,
+    private val personRepository: PersonRepository,
+    private val folderRepository: FolderRepository,
+    private val importer: FileImporter,
+    private val thumbnails: EntryThumbnailLoader,
+    private val syncScheduler: SyncScheduler,
+    private val prefs: EntryUiPrefs,
+    internal val scannerSession: ScannerSession,
+    internal val appLockManager: AppLockManager,
+) : ViewModel() {
+
+    @AssistedFactory
+    interface Factory {
+        fun create(entryId: String?, preset: EditorPreset): EntryEditorViewModel
+    }
+
+    private val _state = MutableStateFlow(EntryEditorState(isEditing = entryId != null, isLoading = true))
+    val state: StateFlow<EntryEditorState> = _state.asStateFlow()
+
+    val persons: StateFlow<List<Person>> = personRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    val categories: StateFlow<List<Category>> = categoryRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    val folders: StateFlow<List<Folder>> = folderRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    val scannerAvailable: StateFlow<Boolean> = scannerSession.available
+
+    // Files encrypted into the vault by this editor but not saved yet. Main-thread owned.
+    private val staged = mutableSetOf<String>()
+    private val removedExisting = mutableSetOf<String>()
+    private var pinned = false
+    private var archived = false
+    private var committed = false
+    private var saveInFlight = false
+    private var cleared = false
+    private var notificationAsked = false
+
+    init {
+        viewModelScope.launch {
+            // Leftovers of an interrupted scan (process death mid-flow) must not stay in the cache.
+            importer.sweepScannerCache()
+            if (entryId == null) loadDefaults() else loadExisting(entryId)
+        }
+    }
+
+    private suspend fun loadDefaults() {
+        val people = personRepository.observeAll().first { it.isNotEmpty() }
+        val cats = categoryRepository.observeAll().first { it.isNotEmpty() }
+        val initial = resolveInitialSelection(people, cats, prefs.lastOwnerId.value, preset)
+        _state.update { it.copy(isLoading = false, ownerId = initial.ownerId, categoryId = initial.categoryId) }
+    }
+
+    private suspend fun loadExisting(id: String) {
+        val detail = entries.getDetail(id)
+        if (detail == null) {
+            _state.update { it.copy(isLoading = false, message = "This entry no longer exists") }
+            return
+        }
+        val e = detail.summary.entry
+        pinned = e.pinned
+        archived = e.archived
+        _state.update {
+            it.copy(
+                isLoading = false,
+                title = e.title,
+                ownerId = e.ownerId,
+                categoryId = e.categoryId,
+                folderId = e.folderId,
+                docDay = e.docDate?.toEpochDay(),
+                expiryDay = e.expiryDate?.toEpochDay(),
+                note = e.note,
+                files = detail.files.sortedBy { f -> f.position }
+                    .map { f -> EditorFile(f.id, f.label, f.mimeType, f.sizeBytes, isNew = false) },
+            )
+        }
+    }
+
+    fun onTitleChange(value: String) = _state.update { it.copy(title = value, message = null) }
+    fun onNoteChange(value: String) = _state.update { it.copy(note = value.take(EntryLimits.MAX_NOTE)) }
+    fun onOwnerChange(id: String) = _state.update { it.copy(ownerId = id) }
+    fun onCategoryChange(id: String) = _state.update { it.copy(categoryId = id) }
+    fun onFolderChange(id: String?) = _state.update { it.copy(folderId = id) }
+    fun onDocDayChange(day: Long?) = _state.update { it.copy(docDay = day) }
+    fun dismissMessage() = _state.update { it.copy(message = null) }
+    fun dismissSupersedeOffer() = _state.update { it.copy(supersedeOffer = null) }
+
+    /** Returns true when the caller should ask for notification permission now (first expiry date set). */
+    fun onExpiryChange(day: Long?): Boolean {
+        val ask = shouldRequestNotificationPermission(_state.value.expiryDay, day, notificationAsked)
+        if (ask) notificationAsked = true
+        _state.update { it.copy(expiryDay = day) }
+        return ask
+    }
+
+    // The file list is frozen while a save runs: the draft already captured it.
+    fun onLabelChange(index: Int, label: String?) {
+        if (saveInFlight) return
+        _state.update { it.copy(files = relabelFile(it.files, index, label)) }
+    }
+
+    fun onMoveFile(index: Int, delta: Int) {
+        if (saveInFlight) return
+        _state.update { it.copy(files = moveFile(it.files, index, delta)) }
+    }
+
+    fun onRemoveFile(index: Int) {
+        if (saveInFlight) return
+        val file = _state.value.files.getOrNull(index) ?: return
+        _state.update { it.copy(files = removeFileAt(it.files, index)) }
+        if (file.isNew) {
+            staged.remove(file.fileId)
+            viewModelScope.launch { importer.discard(listOf(file.fileId)) }
+        } else {
+            removedExisting.add(file.fileId) // deleted from the vault only after the DB update succeeds
+        }
+    }
+
+    // -- Inline "create new..." -------------------------------------------------------------
+
+    /** Validates [raw] and creates the item; returns an error text, or null when creation was started. */
+    fun create(kind: CreateKind, raw: String): String? {
+        val existing = when (kind) {
+            CreateKind.Person -> persons.value.map { it.name }
+            CreateKind.Category -> categories.value.map { it.name }
+            CreateKind.Folder -> folders.value.map { it.name }
+        }
+        val name = when (val check = NameRules.validate(raw, existing)) {
+            is NameCheck.Valid -> check.name
+            NameCheck.Empty -> return "Enter a name"
+            NameCheck.TooLong -> return "Use at most ${NameRules.MAX_LENGTH} characters"
+            NameCheck.Duplicate -> return "That name is already used"
+        }
+        viewModelScope.launch {
+            try {
+                when (kind) {
+                    CreateKind.Person -> personRepository.create(name)?.let { p -> onOwnerChange(p.id) }
+                    CreateKind.Category -> categoryRepository
+                        .create(name, DEFAULT_CATEGORY_ICON_KEY, DEFAULT_CATEGORY_COLOR_KEY, keepsOne = false)
+                        ?.let { c -> onCategoryChange(c.id) }
+                    CreateKind.Folder -> folderRepository.create(name)?.let { f -> onFolderChange(f.id) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(message = "Could not create it") }
+            }
+        }
+        return null
+    }
+
+    // -- Files ------------------------------------------------------------------------------
+
+    fun onFilesPicked(uris: List<Uri>) = importAll(uris, ImportSource.Picker)
+    fun onScanned(uris: List<Uri>) = importAll(uris, ImportSource.Scanner)
+
+    fun onPickerFailed() = _state.update { it.copy(message = "No file picker is available on this device") }
+
+    fun onScannerNoPages() {
+        viewModelScope.launch { importer.sweepScannerCache() }
+    }
+
+    fun onScannerUnavailable() {
+        _state.update { it.copy(message = "The scanner is not available on this device. Use Add files instead.") }
+        viewModelScope.launch { importer.sweepScannerCache() }
+    }
+
+    private fun importAll(uris: List<Uri>, source: ImportSource) {
+        if (uris.isEmpty()) return
+        if (_state.value.isImporting) {
+            if (source == ImportSource.Scanner) uris.forEach(importer::deleteIfOwned)
+            return
+        }
+        _state.update { it.copy(isImporting = true, message = null) }
+        viewModelScope.launch {
+            var rejection: FileRejection? = null
+            var failed = false
+            try {
+                for (uri in uris) {
+                    when (val outcome = importer.import(uri, source, _state.value.files)) {
+                        is ImportOutcome.Added -> if (saveInFlight) {
+                            importer.discard(listOf(outcome.file.fileId)) // the save already captured the list
+                        } else {
+                            staged.add(outcome.file.fileId)
+                            _state.update { it.copy(files = addFile(it.files, outcome.file)) }
+                        }
+                        is ImportOutcome.Rejected -> rejection = rejection ?: outcome.reason
+                        ImportOutcome.Failed -> failed = true
+                    }
+                }
+            } finally {
+                if (source == ImportSource.Scanner) importer.sweepScannerCache()
+                val text = rejection?.let(::rejectionMessage) ?: if (failed) "Could not add a file" else null
+                _state.update { it.copy(isImporting = false, message = text) }
+            }
+        }
+    }
+
+    suspend fun loadThumbnail(fileId: String, mimeType: String): Bitmap? = thumbnails.loadCover(fileId, mimeType)
+
+    // -- Save -------------------------------------------------------------------------------
+
+    fun save(decision: SupersedeDecision = SupersedeDecision.Ask) {
+        val s = _state.value
+        val owner = s.ownerId
+        val category = s.categoryId
+        if (!s.canSave || owner == null || category == null) return
+        val draft = toDraft(entryId, s, owner, category, pinned, archived, decision)
+        if (saveInFlight) return
+        saveInFlight = true
+        _state.update { it.copy(isSaving = true, message = null, supersedeOffer = null) }
+
+        viewModelScope.launch {
+            // The persist step and its bookkeeping must not be cancelled half-way: the Room transaction
+            // can commit while this scope is cancelled (Save, then Back), and the staged files of a
+            // committed entry must never be discarded.
+            withContext(NonCancellable) {
+                try {
+                    val result = if (entryId == null) entries.create(draft) else entries.update(draft)
+                    when (result) {
+                        is SaveResult.Saved -> onSaved(owner)
+                        is SaveResult.NeedsSupersedeOffer -> {
+                            _state.update {
+                                it.copy(isSaving = false, supersedeOffer = supersedeOfferFor(entryId == null, result))
+                            }
+                            finishUncommitted()
+                        }
+                        is SaveResult.Invalid -> {
+                            _state.update { it.copy(isSaving = false, message = validationMessage(result.error)) }
+                            finishUncommitted()
+                        }
+                    }
+                } catch (_: Exception) {
+                    onSaveFailed()
+                } finally {
+                    saveInFlight = false
+                }
+            }
+        }
+    }
+
+    /** Save ended without committing: if the editor was already closed meanwhile, the staged files are orphans now. */
+    private suspend fun finishUncommitted() {
+        if (!cleared) return
+        val orphans = staged.toSet()
+        staged.clear()
+        importer.discard(orphans)
+    }
+
+    private suspend fun onSaved(owner: String) {
+        // The entry is committed: from here nothing may turn this into a failed save.
+        committed = true
+        staged.clear()
+        val removed = removedExisting.toList()
+        removedExisting.clear()
+        // Database first, vault files after: removed files are wiped only now that the update succeeded.
+        bestEffort { importer.discard(removed) }
+        if (entryId == null) bestEffort { prefs.setLastOwnerId(owner) }
+        bestEffort { syncScheduler.requestSync() }
+        _state.update { it.copy(isSaving = false, saved = true) }
+    }
+
+    private inline fun bestEffort(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Post-commit housekeeping only; the save itself already succeeded.
+        }
+    }
+
+    /** No orphans: files encrypted for this save are wiped and dropped from the editor. */
+    private suspend fun onSaveFailed() {
+        val gone = staged.toSet()
+        staged.clear()
+        importer.discard(gone)
+        _state.update {
+            it.copy(
+                isSaving = false,
+                files = it.files.filterNot { f -> f.fileId in gone },
+                message = if (gone.isEmpty()) "Could not save" else "Could not save. Newly added files were discarded; add them again.",
+            )
+        }
+    }
+
+    override fun onCleared() {
+        // Discard path: staged files that were never saved, and any scanner leftovers. The work must
+        // outlive this ViewModel, so it cannot use viewModelScope.
+        cleared = true
+        val orphans = orphansOnClear(committed, saveInFlight, staged)
+        CoroutineScope(Dispatchers.IO).launch {
+            importer.discard(orphans)
+            importer.sweepScannerCache()
+        }
+    }
+
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
+    }
+}
+
+/**
+ * Staged files to discard when the editor is cleared. Nothing while a save is in flight (its completion
+ * decides: kept on commit, discarded otherwise) and nothing once committed.
+ */
+internal fun orphansOnClear(committed: Boolean, saveInFlight: Boolean, staged: Set<String>): Set<String> =
+    if (committed || saveInFlight) emptySet() else staged.toSet()

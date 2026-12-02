@@ -43,7 +43,12 @@ class AuthViewModel @Inject constructor(
         viewModelScope.launch {
             when (val r = authManager.signIn(activityContext)) {
                 is SignInResult.Success -> _state.update { AuthUiState() }
-                SignInResult.Cancelled -> _state.update { AuthUiState() }
+                SignInResult.Cancelled -> _state.update {
+                    AuthUiState(
+                        error = "Sign-in was cancelled or closed without choosing an account. " +
+                            "If you did not cancel, the app's Google setup may be incomplete.",
+                    )
+                }
                 is SignInResult.Failure -> _state.update { AuthUiState(error = r.message) }
             }
         }

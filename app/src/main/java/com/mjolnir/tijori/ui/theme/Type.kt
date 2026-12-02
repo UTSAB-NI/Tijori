@@ -6,29 +6,30 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Set of Material typography styles to start with
+private fun style(weight: FontWeight, size: Int, lineHeight: Int, tracking: Double) = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = lineHeight.sp,
+    letterSpacing = tracking.sp,
+)
+
+// Full Material 3 type scale on the platform font (no bundled font).
+// The brand mark uses displaySmall / headlineMedium.
 val Typography = Typography(
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
-    )
-    /* Other default text styles to override
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
-    )
-    */
+    displayLarge = style(FontWeight.Normal, 57, 64, -0.25),
+    displayMedium = style(FontWeight.Normal, 45, 52, 0.0),
+    displaySmall = style(FontWeight.Normal, 36, 44, 0.0),
+    headlineLarge = style(FontWeight.Normal, 32, 40, 0.0),
+    headlineMedium = style(FontWeight.Normal, 28, 36, 0.0),
+    headlineSmall = style(FontWeight.Normal, 24, 32, 0.0),
+    titleLarge = style(FontWeight.Normal, 22, 28, 0.0),
+    titleMedium = style(FontWeight.Medium, 16, 24, 0.15),
+    titleSmall = style(FontWeight.Medium, 14, 20, 0.1),
+    bodyLarge = style(FontWeight.Normal, 16, 24, 0.5),
+    bodyMedium = style(FontWeight.Normal, 14, 20, 0.25),
+    bodySmall = style(FontWeight.Normal, 12, 16, 0.4),
+    labelLarge = style(FontWeight.Medium, 14, 20, 0.1),
+    labelMedium = style(FontWeight.Medium, 12, 16, 0.5),
+    labelSmall = style(FontWeight.Medium, 11, 16, 0.5),
 )

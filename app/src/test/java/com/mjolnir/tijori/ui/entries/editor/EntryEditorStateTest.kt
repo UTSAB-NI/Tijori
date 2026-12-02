@@ -1,0 +1,117 @@
+package com.mjolnir.tijori.ui.entries.editor
+
+import com.mjolnir.tijori.domain.category
+import com.mjolnir.tijori.domain.entry
+import com.mjolnir.tijori.domain.model.EntryValidationError
+import com.mjolnir.tijori.domain.model.SaveResult
+import com.mjolnir.tijori.domain.rules.EntryLimits
+import com.mjolnir.tijori.domain.rules.EntryRules
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EntryEditorStateTest {
+    private fun file(id: String, size: Long = 1000, label: String? = null, mime: String = "image/jpeg") =
+        EditorFile(id, label, mime, size, isNew = true)
+
+    private fun ready(files: List<EditorFile> = listOf(file("f1"))) = EntryEditorState(
+        title = "Passport", ownerId = "p1", categoryId = "c1", files = files,
+    )
+
+    @Test fun titleIsRequired() {
+        assertEquals(EntryValidationError.TitleEmpty, validate(ready().copy(title = "   ")))
+        assertFalse(ready().copy(title = "").canSave)
+        assertTrue(ready().canSave)
+    }
+
+    @Test fun zeroFilesCannotSave() {
+        val s = ready(emptyList())
+        assertEquals(EntryValidationError.TooFewFiles, validate(s))
+        assertFalse(s.canSave)
+    }
+
+    @Test fun twentyFirstFileIsRejectedWithMessage() {
+        val twenty = (1..20).map { file("f$it") }
+        val reason = rejectionFor(twenty, "image/jpeg", 10)
+        assertEquals(FileRejection.TooMany, reason)
+        assertTrue(rejectionMessage(reason!!).contains("20"))
+        assertNull(rejectionFor(twenty.dropLast(1), "image/jpeg", 10))
+    }
+
+    @Test fun sizeLimitsApply() {
+        assertEquals(FileRejection.TooLarge, rejectionFor(emptyList(), "application/pdf", EntryLimits.MAX_FILE_BYTES + 1))
+        assertNull(rejectionFor(emptyList(), "application/pdf", EntryLimits.MAX_FILE_BYTES))
+        val big = (1..6).map { file("f$it", EntryLimits.MAX_FILE_BYTES) } // 150 MB exactly
+        assertEquals(FileRejection.EntryTooLarge, rejectionFor(big, "image/png", 1))
+    }
+
+    @Test fun onlyPdfAndImagesAreSupported() {
+        assertEquals(FileRejection.NotSupported, rejectionFor(emptyList(), "text/plain", 1))
+        assertNull(rejectionFor(emptyList(), "application/pdf", 1))
+        assertNull(rejectionFor(emptyList(), "image/webp", 1))
+    }
+
+    @Test fun reorderAndRemoveKeepOrderContiguous() {
+        val files = listOf(file("a"), file("b"), file("c"))
+        assertEquals(listOf("b", "a", "c"), moveFile(files, 0, 1).map { it.fileId })
+        assertEquals(listOf("a", "c", "b"), moveFile(files, 2, -1).map { it.fileId })
+        assertEquals(files, moveFile(files, 0, -1)) // out of range ignored
+        assertEquals(files, moveFile(files, 2, 1))
+        assertEquals(listOf("a", "c"), removeFileAt(files, 1).map { it.fileId })
+        assertEquals(files, removeFileAt(files, 5))
+        assertEquals(listOf("a", "b", "c", "d"), addFile(files, file("d")).map { it.fileId })
+    }
+
+    @Test fun draftKeepsFileOrderAndSanitizesLabels() {
+        val s = ready(listOf(file("a", label = "  Front  "), file("b", label = "   ")))
+        val draft = toDraft(null, s, "p1", "c1", false, false, com.mjolnir.tijori.domain.model.SupersedeDecision.Ask)
+        assertEquals(listOf("a", "b"), draft.files.map { it.fileId })
+        assertEquals(listOf("Front", null), draft.files.map { it.label })
+        assertEquals("Passport", draft.title)
+    }
+
+    @Test fun labelPresetsFollowCategory() {
+        assertEquals(listOf("Front", "Back"), labelPresets(category(keepsOne = true), 2))
+        assertEquals(listOf("Page 1", "Page 2", "Page 3"), labelPresets(category(keepsOne = false), 3))
+        assertEquals(listOf("Page 1"), labelPresets(null, 0))
+        assertEquals(listOf("x"), relabelFile(listOf(file("a")), 0, "x").map { it.label })
+    }
+
+    @Test fun supersedeOfferOnlyForNewEntries() {
+        val result = SaveResult.NeedsSupersedeOffer(listOf("e1", "e2"))
+        assertEquals(2, supersedeOfferFor(isNew = true, result = result)?.existingCount)
+        assertNull(supersedeOfferFor(isNew = false, result = result))
+        assertNull(supersedeOfferFor(isNew = true, result = SaveResult.Saved("x")))
+        // The rule underneath: editing never offers; only the same owner's non-archived entries count.
+        val existing = listOf(entry(ownerId = "p1"))
+        assertTrue(EntryRules.needsSupersedeOffer(true, "p1", existing, isNew = true))
+        assertFalse(EntryRules.needsSupersedeOffer(true, "p1", existing, isNew = false))
+    }
+
+    @Test fun notificationPermissionAskedOnlyOnFirstExpiry() {
+        assertTrue(shouldRequestNotificationPermission(null, 20000L, alreadyAsked = false))
+        assertFalse(shouldRequestNotificationPermission(null, 20000L, alreadyAsked = true))
+        assertFalse(shouldRequestNotificationPermission(20000L, 20001L, alreadyAsked = false))
+        assertFalse(shouldRequestNotificationPermission(null, null, alreadyAsked = false))
+    }
+
+    @Test fun saveDisabledWhileSavingOrImporting() {
+        assertTrue(ready().canSave)
+        assertFalse(ready().copy(isSaving = true).canSave)
+        assertFalse(ready().copy(isImporting = true).canSave)
+        assertFalse(ready().copy(isLoading = true).canSave)
+        assertFalse(ready().copy(ownerId = null).canSave)
+    }
+}
+
+class OrphansOnClearTest {
+    private val staged = setOf("a", "b")
+
+    @Test fun discardsStagedWhenIdle() = assertEquals(staged, orphansOnClear(false, false, staged))
+
+    @Test fun keepsStagedWhenCommitted() = assertTrue(orphansOnClear(true, false, staged).isEmpty())
+
+    @Test fun keepsStagedWhileSaveInFlight() = assertTrue(orphansOnClear(false, true, staged).isEmpty())
+}

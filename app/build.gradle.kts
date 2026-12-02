@@ -50,6 +50,15 @@ android {
     }
 }
 
+// Compose compiler stability reports, opt-in: ./gradlew :app:compileDebugKotlin -PcomposeReports=true
+composeCompiler {
+    if (providers.gradleProperty("composeReports").orNull == "true") {
+        val reportsDir = layout.buildDirectory.dir("compose_compiler")
+        reportsDestination = reportsDir
+        metricsDestination = reportsDir
+    }
+}
+
 ksp {
     // Room writes the DB schema JSON here; commit it to git, since migrations are tested against it.
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -83,6 +92,13 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    // Encrypted vault database (SQLCipher behind Room openHelperFactory)
+    implementation(libs.sqlcipher.android)
+    implementation(libs.androidx.sqlite)
+
+    // Document scanner (Google Play services, ML Kit)
+    implementation(libs.play.services.mlkit.document.scanner)
 
     implementation(libs.androidx.exifinterface)
 

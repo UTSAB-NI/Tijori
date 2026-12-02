@@ -6,16 +6,36 @@ import kotlinx.serialization.Serializable
 /**
  * Navigation 3 destinations are plain serializable objects ("keys").
  * The back stack is just a list of these keys that WE own.
- * More routes (Detail, Add, Settings...) get added in later steps.
  */
 @Serializable
 data object HomeRoute : NavKey
 
+/** New entry; [categoryId] and [ownerId] optionally preset the editor (new entries only). */
 @Serializable
-data object AddRoute : NavKey
+data class AddRoute(val categoryId: String? = null, val ownerId: String? = null) : NavKey
+
+/** The owner step of a category: who has documents in it. */
+@Serializable
+data class CategoryRoute(val categoryId: String) : NavKey
+
+/** The documents of one owner in one category. */
+@Serializable
+data class OwnerRoute(val categoryId: String, val ownerId: String) : NavKey
 
 @Serializable
-data class DetailRoute(val docId: String) : NavKey
+data class EntryDetailRoute(val entryId: String) : NavKey
+
+@Serializable
+data class EditEntryRoute(val entryId: String) : NavKey
+
+@Serializable
+data object CategoriesRoute : NavKey
+
+@Serializable
+data object PeopleRoute : NavKey
+
+@Serializable
+data object FoldersRoute : NavKey
 
 @Serializable
 data object AuthRoute : NavKey

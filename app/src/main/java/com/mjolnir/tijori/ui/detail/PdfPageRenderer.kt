@@ -17,10 +17,15 @@ class PdfPageRenderer(file: File) {
 
     val pageCount: Int = renderer.pageCount
 
-    /** Width / height of a page, so the UI can reserve the right space before rendering. */
-    fun aspectRatio(index: Int): Float = synchronized(lock) {
-        if (closed) return 1f
-        renderer.openPage(index).use { it.width.toFloat() / it.height }
+    /**
+     * Width / height of every page in one pass, so the UI can reserve the right space before
+     * rendering. Opens each page, so call it off the main thread, once, and keep the result.
+     */
+    fun aspectRatios(): List<Float> = synchronized(lock) {
+        if (closed) return List(pageCount) { 1f }
+        List(pageCount) { index ->
+            renderer.openPage(index).use { it.width.toFloat() / it.height }
+        }
     }
 
     fun render(index: Int, widthPx: Int): Bitmap? = synchronized(lock) {

@@ -25,17 +25,73 @@ data class BackupMeta(
     val verifier: String,
 )
 
-/** Header placed INSIDE each encrypted backup blob, so names/categories are encrypted too. */
+/** Backup v1 catalog: all metadata, encrypted as one blob (`tijori-catalog.tbk`). */
 @Serializable
-data class BackupDocHeader(
+data class CatalogDoc(
     val v: Int = 1,
+    val persons: List<CatalogPerson> = emptyList(),
+    val categories: List<CatalogCategory> = emptyList(),
+    val folders: List<CatalogFolder> = emptyList(),
+    val entries: List<CatalogEntryDoc> = emptyList(),
+)
+
+@Serializable
+data class CatalogPerson(val id: String, val name: String, val isMe: Boolean, val sortOrder: Int)
+
+@Serializable
+data class CatalogCategory(
     val id: String,
     val name: String,
-    val category: String,
+    val iconKey: String,
+    val colorKey: String,
+    val keepsOne: Boolean,
+    val isDefault: Boolean,
+    val isFallback: Boolean,
+    val hidden: Boolean,
+    val sortOrder: Int,
+)
+
+@Serializable
+data class CatalogFolder(val id: String, val name: String)
+
+@Serializable
+data class CatalogEntryDoc(
+    val id: String,
+    val title: String,
+    val ownerId: String,
+    val categoryId: String,
+    val folderId: String? = null,
+    val docDateEpochDay: Long? = null,
+    val expiryEpochDay: Long? = null,
+    val note: String,
+    val pinned: Boolean,
+    val archived: Boolean,
+    val lastReminderThreshold: Int? = null,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val files: List<CatalogFileDoc>,
+)
+
+@Serializable
+data class CatalogFileDoc(
+    val id: String,
+    val position: Int,
+    val label: String? = null,
     val mimeType: String,
     val sizeBytes: Long,
     val createdAt: Long,
-    val updatedAt: Long,
 )
 
-class DriveException(val code: Int, message: String) : Exception(message)
+/** Header placed INSIDE each encrypted file blob (`file-<fileId>.tbk`), so labels are encrypted too. */
+@Serializable
+data class FileHeader(
+    val v: Int = 1,
+    val fileId: String,
+    val entryId: String,
+    val label: String? = null,
+    val mimeType: String,
+    val sizeBytes: Long,
+)
+
+/** [reason] is Google's machine-readable error reason (for example `accessNotConfigured`), when present. */
+class DriveException(val code: Int, message: String, val reason: String? = null) : Exception(message)

@@ -1,0 +1,342 @@
+package com.mjolnir.tijori.ui.entries.home
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mjolnir.tijori.ui.components.StatusMessage
+import com.mjolnir.tijori.ui.entries.shared.CompactEntryChip
+import com.mjolnir.tijori.ui.entries.shared.EntryRow
+import com.mjolnir.tijori.ui.entries.shared.EntryRowStyle
+import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
+import com.mjolnir.tijori.ui.entries.shared.ExpiryBadge
+import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
+import com.mjolnir.tijori.ui.entries.shared.categoryColors
+import com.mjolnir.tijori.ui.entries.shared.categoryIcon
+import com.mjolnir.tijori.ui.entries.shared.countLabel
+import com.mjolnir.tijori.ui.entries.shared.fabClearance
+import com.mjolnir.tijori.ui.motion.FabSharedKey
+import com.mjolnir.tijori.ui.motion.TijoriMotion
+import com.mjolnir.tijori.ui.motion.documentSharedBounds
+import com.mjolnir.tijori.ui.theme.TijoriTheme
+
+private val MinTileWidth = 160.dp
+
+/** What fills the body under the search header. Each variant carries its own data so an exiting one keeps it. */
+@Immutable
+private sealed interface HomeBody {
+    data object Loading : HomeBody
+    data object EmptyVault : HomeBody
+    data object NoResults : HomeBody
+    data class Search(val results: List<EntryRowUi>) : HomeBody
+    data class Categories(
+        val tiles: List<CategoryTile>,
+        val pinned: List<EntryRowUi>,
+        val expiringSoon: List<EntryRowUi>,
+    ) : HomeBody
+}
+
+/**
+ * Home: category tiles (with Pinned and Expiring soon strips above them) or, while a search is active,
+ * a flat list of results. Entries open through [onEntryClick], a tile through [onCategoryClick].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EntriesHomeScreen(
+    onAddClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onEntryClick: (String) -> Unit,
+    onCategoryClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: EntriesHomeViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val spacing = TijoriTheme.spacing
+    val gridState = rememberLazyGridState()
+    val fabExpanded by remember { derivedStateOf { gridState.firstVisibleItemIndex == 0 } }
+    val body = remember(state) {
+        val tiles = state.tiles
+        when {
+            tiles == null -> HomeBody.Loading // first emission pending (a few ms); avoids an "empty" flash
+            state.isSearching -> state.searchResults
+                ?.let { if (it.isEmpty()) HomeBody.NoResults else HomeBody.Search(it) }
+                ?: HomeBody.Loading
+            state.isVaultEmpty -> HomeBody.EmptyVault
+            else -> HomeBody.Categories(tiles, state.pinned, state.expiringSoon)
+        }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0),
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onAddClick,
+                expanded = fabExpanded,
+                // The name lives on the icon so it survives the collapsed (icon-only) state; the visible label
+                // is cleared from semantics so the merged name is not announced twice when expanded.
+                icon = { Icon(Icons.Filled.Add, contentDescription = "Add document") },
+                text = { Text("Add", modifier = Modifier.clearAndSetSemantics {}) },
+                modifier = Modifier
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                    )
+                    .documentSharedBounds(FabSharedKey, clipShape = MaterialTheme.shapes.large),
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .padding(start = spacing.lg, end = spacing.sm, top = spacing.sm, bottom = spacing.sm),
+            ) {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = viewModel::onQueryChange,
+                    placeholder = { Text("Search documents") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (state.query.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.onQueryChange("") }) {
+                                Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.extraLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onSettingsClick) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                }
+            }
+
+            AnimatedContent(
+                targetState = body,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = { TijoriMotion.fadeThrough() },
+                contentKey = { it::class },
+                label = "entriesHomeBody",
+            ) { target ->
+                when (target) {
+                    HomeBody.Loading -> Box(Modifier.fillMaxSize())
+                    HomeBody.EmptyVault -> StatusMessage(
+                        icon = Icons.Filled.Lock,
+                        title = "Your vault is empty",
+                        modifier = Modifier.fillMaxSize().padding(spacing.xxl),
+                        supportingContent = {
+                            Text(
+                                "Tap Add to add your first document. It is encrypted before it is stored.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                    HomeBody.NoResults -> StatusMessage(
+                        icon = Icons.Filled.Search,
+                        title = "No matching documents",
+                        modifier = Modifier.fillMaxSize().padding(spacing.xxl),
+                        supportingContent = {
+                            Text(
+                                "Try a different search.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                    is HomeBody.Search -> SearchResults(rows = target.results, onEntryClick = onEntryClick)
+                    is HomeBody.Categories -> CategoryGrid(
+                        body = target,
+                        gridState = gridState,
+                        onEntryClick = onEntryClick,
+                        onCategoryClick = onCategoryClick,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(rows: List<EntryRowUi>, onEntryClick: (String) -> Unit) {
+    val spacing = TijoriTheme.spacing
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = spacing.lg,
+            top = spacing.sm,
+            end = spacing.lg,
+            bottom = fabClearance(),
+        ),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        items(rows.size, key = { rows[it].id }, contentType = { "result" }) { index ->
+            val row = rows[index]
+            val onClick = remember(row.id, onEntryClick) { { onEntryClick(row.id) } }
+            EntryRow(
+                row = row,
+                style = EntryRowStyle.Search,
+                onClick = onClick,
+                modifier = Modifier.animateItem(
+                    fadeInSpec = TijoriMotion.effects(),
+                    placementSpec = TijoriMotion.spatial(),
+                    fadeOutSpec = TijoriMotion.effects(),
+                ),
+            )
+        }
+        item(key = "bottom-inset", contentType = "inset") {
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+        }
+    }
+}
+
+@Composable
+private fun CategoryGrid(
+    body: HomeBody.Categories,
+    gridState: LazyGridState,
+    onEntryClick: (String) -> Unit,
+    onCategoryClick: (String) -> Unit,
+) {
+    val spacing = TijoriTheme.spacing
+    // Tiles scroll under the gesture bar; the last row clears the FAB, and a trailing spacer
+    // (inset read in layout, not composition) clears the gesture bar and the IME.
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(MinTileWidth),
+        state = gridState,
+        contentPadding = PaddingValues(
+            start = spacing.lg,
+            top = spacing.sm,
+            end = spacing.lg,
+            bottom = fabClearance(),
+        ),
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (body.pinned.isNotEmpty()) {
+            item(key = "pinned-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
+                Strip(title = "Pinned", rows = body.pinned, keyPrefix = "pinned", onEntryClick = onEntryClick)
+            }
+        }
+        if (body.expiringSoon.isNotEmpty()) {
+            item(key = "expiring-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
+                Strip(title = "Expiring soon", rows = body.expiringSoon, keyPrefix = "expiring", onEntryClick = onEntryClick)
+            }
+        }
+        items(body.tiles, key = { it.id }, contentType = { "tile" }) { tile ->
+            val onClick = remember(tile.id, onCategoryClick) { { onCategoryClick(tile.id) } }
+            CategoryTileCard(
+                tile = tile,
+                onClick = onClick,
+                modifier = Modifier.animateItem(
+                    fadeInSpec = TijoriMotion.effects(),
+                    placementSpec = TijoriMotion.spatial(),
+                    fadeOutSpec = TijoriMotion.effects(),
+                ),
+            )
+        }
+        item(key = "bottom-inset", span = { GridItemSpan(maxLineSpan) }, contentType = "inset") {
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+        }
+    }
+}
+
+@Composable
+private fun Strip(
+    title: String,
+    rows: List<EntryRowUi>,
+    keyPrefix: String,
+    onEntryClick: (String) -> Unit,
+) {
+    val spacing = TijoriTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            items(rows, key = { "$keyPrefix-${it.id}" }, contentType = { "chip" }) { row ->
+                val onClick = remember(row.id, onEntryClick) { { onEntryClick(row.id) } }
+                CompactEntryChip(row = row, onClick = onClick)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryTileCard(tile: CategoryTile, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val spacing = TijoriTheme.spacing
+    val colors = categoryColors(tile.colorKey)
+    Card(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.container, contentColor = colors.content),
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Icon(categoryIcon(tile.iconKey), contentDescription = null, modifier = Modifier.size(spacing.xl))
+            Text(tile.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(countLabel(tile.count, "document"), style = MaterialTheme.typography.bodyMedium)
+            if (tile.expiringCount > 0) {
+                ExpiryBadge(text = "${tile.expiringCount} expiring soon", tone = ExpiryTone.Soon)
+            }
+        }
+    }
+}

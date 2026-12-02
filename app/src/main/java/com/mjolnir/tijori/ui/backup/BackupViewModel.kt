@@ -2,6 +2,7 @@ package com.mjolnir.tijori.ui.backup
 
 import android.content.Intent
 import android.content.IntentSender
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mjolnir.tijori.data.remote.drive.BackupMeta
@@ -9,7 +10,7 @@ import com.mjolnir.tijori.data.remote.drive.DriveAuth
 import com.mjolnir.tijori.data.remote.drive.DriveAuthorizer
 import com.mjolnir.tijori.data.remote.drive.DriveException
 import com.mjolnir.tijori.data.repository.BackupRepository
-import com.mjolnir.tijori.domain.repository.DocRepository
+import com.mjolnir.tijori.domain.repository.EntryRepository
 import com.mjolnir.tijori.sync.SyncPrefs
 import com.mjolnir.tijori.sync.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -23,10 +24,14 @@ import javax.inject.Inject
 
 enum class BackupPhase { NOT_SET_UP, NEEDS_NEW_PASSPHRASE, NEEDS_EXISTING_PASSPHRASE, READY }
 
+/** Determinate upload/restore progress: [done] of [total] items, described by [label]. */
+@Immutable
+data class BackupProgress(val label: String, val done: Int, val total: Int)
+
 data class BackupUiState(
     val phase: BackupPhase = BackupPhase.NOT_SET_UP,
     val busy: Boolean = false,
-    val progress: String? = null,
+    val progress: BackupProgress? = null,
     val message: String? = null,
     val error: String? = null,
     val totalDocs: Int = 0,
@@ -38,7 +43,7 @@ data class BackupUiState(
 class BackupViewModel @Inject constructor(
     private val authorizer: DriveAuthorizer,
     private val backup: BackupRepository,
-    docs: DocRepository,
+    private val entries: EntryRepository,
     private val scheduler: SyncScheduler,
     syncPrefs: SyncPrefs,
 ) : ViewModel() {
@@ -54,11 +59,14 @@ class BackupViewModel @Inject constructor(
     private var pendingAction: (suspend (String) -> Unit)? = null
 
     init {
-        viewModelScope.launch {
-            docs.observeDocuments().collect { list ->
-                _state.update { it.copy(totalDocs = list.size, syncedDocs = list.count { d -> d.synced }) }
-            }
-        }
+        viewModelScope.launch { refreshCounts() }
+    }
+
+    /** Counts are files (total vs already uploaded); refreshed at start and after every action. */
+    private suspend fun refreshCounts() {
+        val total = entries.getAllFileIds().size
+        val unsynced = entries.getUnsyncedFiles().size
+        _state.update { it.copy(totalDocs = total, syncedDocs = total - unsynced) }
     }
 
     fun startSetup() = withToken { token ->
@@ -106,7 +114,7 @@ class BackupViewModel @Inject constructor(
 
     private suspend fun restore(token: String) {
         val r = backup.restoreMissing(token) { done, total ->
-            _state.update { it.copy(progress = if (total > 0) "Restoring $done of $total…" else null) }
+            _state.update { it.copy(progress = if (total > 0) BackupProgress("Restoring $done of $total…", done, total) else null) }
         }
         _state.update {
             it.copy(
@@ -122,7 +130,7 @@ class BackupViewModel @Inject constructor(
 
     private suspend fun uploadPending(token: String) {
         val r = backup.backupAllPending(token) { done, total ->
-            _state.update { it.copy(progress = if (total > 0) "Uploading $done of $total…" else null) }
+            _state.update { it.copy(progress = if (total > 0) BackupProgress("Uploading $done of $total…", done, total) else null) }
         }
         _state.update {
             it.copy(
@@ -173,7 +181,7 @@ class BackupViewModel @Inject constructor(
             fail(
                 when (e.code) {
                     401 -> "Google session expired. Please try again."
-                    403 -> "Drive denied access. Is the Drive API enabled for this project?"
+                    403 -> driveForbiddenMessage(e.reason)
                     else -> "Drive error (${e.code})"
                 },
             )
@@ -183,7 +191,23 @@ class BackupViewModel @Inject constructor(
             fail(e.message ?: "Something went wrong")
         } finally {
             _state.update { it.copy(busy = false) }
+            runCatching { refreshCounts() }
         }
+    }
+
+    private fun driveForbiddenMessage(reason: String?): String = when (reason) {
+        "accessNotConfigured", "SERVICE_DISABLED" ->
+            "The Google Drive API is not enabled for this project yet. Enable it in Google Cloud " +
+                "(it can take a few minutes to apply), then try again."
+        "insufficientPermissions", "PERMISSION_DENIED" ->
+            "Drive access for app data was not granted. Sign out, sign in again and allow the " +
+                "Drive app-data permission."
+        "storageQuotaExceeded", "quotaExceeded" ->
+            "Your Google account storage is full, so Drive cannot save the backup. Free up space " +
+                "in Google Drive, Photos or Gmail (they share one quota) and try again."
+        "rateLimitExceeded", "userRateLimitExceeded" ->
+            "Google asked the app to slow down. Wait a minute and try again."
+        else -> "Drive denied access (403${reason?.let { ": $it" }.orEmpty()})."
     }
 
     private fun fail(message: String) = _state.update { it.copy(error = message, busy = false) }
