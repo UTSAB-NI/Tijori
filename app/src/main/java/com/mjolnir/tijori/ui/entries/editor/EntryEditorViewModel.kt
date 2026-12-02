@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 
 /** What the inline "create new..." dialog creates. */
 private const val AMOUNT_INPUT_MAX = 16
-private const val EDIT_MAX_SIDE = 2400
+private const val EDIT_MAX_SIDE = 3200
 private const val EDIT_JPEG_QUALITY = 92
 
 enum class CreateKind { Person, Category, Folder }
@@ -111,6 +111,9 @@ class EntryEditorViewModel @AssistedInject constructor(
     // Files encrypted into the vault by this editor but not saved yet. Main-thread owned.
     private val staged = mutableSetOf<String>()
     private val removedExisting = mutableSetOf<String>()
+
+    // Edited pages: new (staged) file id -> the saved file it replaced, so a failed save can put the original back.
+    private val replaced = mutableMapOf<String, EditorFile>()
     private var pinned = false
     private var archived = false
     private var committed = false
@@ -255,16 +258,14 @@ class EntryEditorViewModel @AssistedInject constructor(
      * position, the old one is dropped like a removed file. Ignored while a save is running.
      */
     fun onPageEdited(index: Int, bitmap: Bitmap) {
-        if (saveInFlight) return
+        if (saveInFlight || committed) return
         val old = _state.value.files.getOrNull(index) ?: return
         viewModelScope.launch {
-            val bytes = withContext(Dispatchers.Default) {
-                java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, EDIT_JPEG_QUALITY, it) }.toByteArray()
-            }
+            val bytes = withContext(Dispatchers.Default) { encodeJpeg(bitmap) }
             when (val outcome = importer.importBytes(bytes, "image/jpeg")) {
                 is ImportOutcome.Added -> {
                     val current = _state.value.files.indexOfFirst { it.fileId == old.fileId }
-                    if (current < 0 || saveInFlight) {
+                    if (current < 0 || saveInFlight || committed) {
                         importer.discard(listOf(outcome.file.fileId))
                         return@launch
                     }
@@ -274,9 +275,12 @@ class EntryEditorViewModel @AssistedInject constructor(
                     }
                     if (old.isNew) {
                         staged.remove(old.fileId)
+                        // Editing a page that already replaced a saved one: the saved original is still the fallback.
+                        replaced.remove(old.fileId)?.let { replaced[outcome.file.fileId] = it }
                         importer.discard(listOf(old.fileId))
                     } else {
                         removedExisting.add(old.fileId)
+                        replaced[outcome.file.fileId] = old
                     }
                 }
                 is ImportOutcome.Rejected -> _state.update { it.copy(message = rejectionMessage(outcome.reason)) }
@@ -285,11 +289,24 @@ class EntryEditorViewModel @AssistedInject constructor(
         }
     }
 
+    /** JPEG bytes of [bitmap]; transparent pixels (PNG) are flattened onto white, not left to turn black. */
+    private fun encodeJpeg(bitmap: Bitmap): ByteArray {
+        val source = if (bitmap.hasAlpha()) {
+            Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888).also {
+                android.graphics.Canvas(it).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(bitmap, 0f, 0f, null) }
+            }
+        } else {
+            bitmap
+        }
+        return java.io.ByteArrayOutputStream().also { source.compress(Bitmap.CompressFormat.JPEG, EDIT_JPEG_QUALITY, it) }.toByteArray()
+    }
+
     fun onRemoveFile(index: Int) {
         if (saveInFlight) return
         val file = _state.value.files.getOrNull(index) ?: return
         _state.update { it.copy(files = removeFileAt(it.files, index)) }
         if (file.isNew) {
+            replaced.remove(file.fileId) // the user removed the page: the original stays removed too
             staged.remove(file.fileId)
             viewModelScope.launch { importer.discard(listOf(file.fileId)) }
         } else {
@@ -432,6 +449,7 @@ class EntryEditorViewModel @AssistedInject constructor(
         // The entry is committed: from here nothing may turn this into a failed save.
         committed = true
         staged.clear()
+        replaced.clear()
         val removed = removedExisting.toList()
         removedExisting.clear()
         // Database first, vault files after: removed files are wiped only now that the update succeeded.
@@ -456,11 +474,17 @@ class EntryEditorViewModel @AssistedInject constructor(
         val gone = staged.toSet()
         staged.clear()
         importer.discard(gone)
+        // An edited page whose new file is discarded goes back to the saved original it replaced.
+        val replacedNow = replaced.toMap()
+        replaced.clear()
+        val added = gone.count { it !in replacedNow }
         _state.update {
+            val (files, restoredIds) = filesAfterFailedSave(it.files, gone, replacedNow)
+            removedExisting.removeAll(restoredIds)
             it.copy(
                 isSaving = false,
-                files = it.files.filterNot { f -> f.fileId in gone },
-                message = if (gone.isEmpty()) "Could not save" else "Could not save. Newly added files were discarded; add them again.",
+                files = files,
+                message = if (added <= 0) "Could not save" else "Could not save. Newly added files were discarded; add them again.",
             )
         }
     }

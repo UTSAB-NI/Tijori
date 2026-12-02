@@ -111,6 +111,12 @@ fun PageEditorDialog(
                 OutlinedButton(onClick = { turns = PageEditMath.normalizeTurns(turns + 1); crop = CropRect.Full }) { Text("Rotate right") }
                 OutlinedButton(onClick = { turns = 0; crop = CropRect.Full }) { Text("Reset") }
             }
+            Text(
+                "Done saves this page as a new JPEG; the previous version is replaced when you save the entry.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFA8A6A0),
+                modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.xs),
+            )
         }
     }
 }

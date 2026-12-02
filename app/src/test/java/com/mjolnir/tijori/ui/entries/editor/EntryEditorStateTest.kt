@@ -197,3 +197,24 @@ class PrefixSourceTest {
         assertEquals("Svc", src.prefix)
     }
 }
+
+class FailedSaveRestoreTest {
+    private fun f(id: String, isNew: Boolean) = EditorFile(id, "L$id", "image/jpeg", 10, isNew)
+
+    @Test
+    fun editedPageGoesBackToItsSavedOriginalInPlace() {
+        val a = f("A", false)
+        val files = listOf(f("X", false), f("B", true), f("Y", true))
+        val (out, restored) = filesAfterFailedSave(files, gone = setOf("B", "Y"), replaced = mapOf("B" to a))
+        assertEquals(listOf("X", "A"), out.map { it.fileId })
+        assertEquals(setOf("A"), restored)
+    }
+
+    @Test
+    fun plainNewFilesAreJustDroppedAndSavedFilesStay() {
+        val files = listOf(f("S", false), f("N", true))
+        val (out, restored) = filesAfterFailedSave(files, gone = setOf("N"), replaced = emptyMap())
+        assertEquals(listOf("S"), out.map { it.fileId })
+        assertTrue(restored.isEmpty())
+    }
+}

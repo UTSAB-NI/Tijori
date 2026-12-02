@@ -176,6 +176,27 @@ fun relabelFile(files: List<EditorFile>, index: Int, label: String?): List<Edito
 fun orderedFolders(folders: List<Folder>, usedInCategory: Set<String>): List<Folder> =
     folders.sortedWith(compareBy<Folder>({ it.id !in usedInCategory }, { it.name.lowercase() }))
 
+/**
+ * The file list after a failed save: staged files in [gone] are dropped, except that an edited page ([replaced]
+ * maps its new file id to the saved file it replaced) goes back to that saved original in the same place.
+ * Also returns the ids of the originals that were put back.
+ */
+fun filesAfterFailedSave(
+    files: List<EditorFile>,
+    gone: Set<String>,
+    replaced: Map<String, EditorFile>,
+): Pair<List<EditorFile>, Set<String>> {
+    val restoredIds = mutableSetOf<String>()
+    val out = files.mapNotNull { f ->
+        when {
+            f.fileId in replaced && f.fileId in gone -> replaced.getValue(f.fileId).also { restoredIds += it.fileId }
+            f.fileId in gone -> null
+            else -> f
+        }
+    }
+    return out to restoredIds
+}
+
 /** Label choices for the file list: presets of the category plus nothing else (custom text is free-form). */
 fun labelPresets(category: Category?, fileCount: Int): List<String> =
     category?.let { FileLabels.presets(it, fileCount) } ?: FileLabels.presets(OtherPresetCategory, fileCount)

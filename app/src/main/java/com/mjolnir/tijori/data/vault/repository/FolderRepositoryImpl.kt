@@ -65,6 +65,7 @@ class FolderRepositoryImpl @Inject constructor(
                 createdAt = System.currentTimeMillis(),
                 namePrefix = folder.namePrefix,
                 reminderDay = folder.reminderDay,
+                lastReminderMonth = FolderReminderPolicy.markOnSave(LocalDate.now(), folder.reminderDay),
                 iconKey = folder.iconKey,
                 colorKey = folder.colorKey,
             ),

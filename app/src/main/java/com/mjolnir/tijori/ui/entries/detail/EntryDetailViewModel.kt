@@ -313,7 +313,13 @@ class EntryDetailViewModel @AssistedInject constructor(
             val label = purpose?.let { Watermark.label(it, LocalDate.now()) }
             val (temp, mime) = when {
                 label == null -> fileStore.decryptToTemp(file.id, SecureFileStore.SHARE_DIR, "$baseName.$ext") to file.mimeType
-                file.mimeType == PDF_MIME -> exporter.export(baseName, listOf(file), label).file to PDF_MIME
+                file.mimeType == PDF_MIME -> {
+                    val result = exporter.export(baseName, listOf(file), label)
+                    if (result.truncated) {
+                        _events.send(DetailEvent.Message("Only the first ${result.pages} pages were included in the watermarked copy."))
+                    }
+                    result.file to PDF_MIME
+                }
                 else -> copyMaker.watermarkedImage(file, baseName, label) to "image/jpeg"
             }
             temp.parentFile?.let { shareDirs += it }
