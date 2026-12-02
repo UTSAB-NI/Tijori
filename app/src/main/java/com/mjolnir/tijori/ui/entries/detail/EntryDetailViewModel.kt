@@ -211,7 +211,7 @@ class EntryDetailViewModel @AssistedInject constructor(
                     tempPdf = temp
                     openPdf(file.id, temp)
                 } else {
-                    ViewerState.Image(file.id, decodeImage(file.id))
+                    ViewerState.Image(file.id, imageFor(file.id))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -239,6 +239,23 @@ class EntryDetailViewModel @AssistedInject constructor(
             renderer = null
             throw e
         }
+    }
+
+    // Decoded images of the file being viewed and its neighbours, so swiping needs no second decode.
+    private val imageCache = object : android.util.LruCache<String, Bitmap>(IMAGE_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    private suspend fun imageFor(fileId: String): Bitmap =
+        imageCache.get(fileId) ?: decodeImage(fileId).also { imageCache.put(fileId, it) }
+
+    /** Image for one pager page, or null when it cannot be opened. */
+    suspend fun loadPageImage(fileId: String): Bitmap? = try {
+        imageFor(fileId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     /** Decrypts into memory only (no plaintext file), downsampled so big photos can't OOM. */
@@ -339,6 +356,7 @@ class EntryDetailViewModel @AssistedInject constructor(
         title.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { "entry" }
 
     override fun onCleared() {
+        imageCache.evictAll()
         renderer?.close()
         tempPdf?.parentFile?.deleteRecursively() // wipe the decrypted viewer copy
         shareDirs.forEach { it.deleteRecursively() } // wipe decrypted share and exported PDF copies
@@ -346,6 +364,7 @@ class EntryDetailViewModel @AssistedInject constructor(
 
     private companion object {
         const val MAX_IMAGE_SIDE = 2048
+        const val IMAGE_CACHE_BYTES = 64 * 1024 * 1024
         const val PDF_MIME = "application/pdf"
     }
 }

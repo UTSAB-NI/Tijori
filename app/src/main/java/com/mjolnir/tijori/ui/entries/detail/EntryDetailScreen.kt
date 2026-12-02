@@ -1,5 +1,11 @@
 package com.mjolnir.tijori.ui.entries.detail
 
+import com.mjolnir.tijori.domain.model.EntryFile
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import com.mjolnir.tijori.ui.components.ArchiveIcon
 import com.mjolnir.tijori.ui.components.PdfIcon
 import com.mjolnir.tijori.ui.components.UnarchiveIcon
@@ -194,6 +200,7 @@ fun EntryDetailScreen(
                     exporting = exporting,
                     onSelect = viewModel::selectFile,
                     onInfo = { showInfo = true },
+                    loadImage = viewModel::loadPageImage,
                 )
             }
         }
@@ -345,46 +352,81 @@ private fun LoadedContent(
     exporting: Boolean,
     onSelect: (Int) -> Unit,
     onInfo: () -> Unit,
+    loadImage: suspend (String) -> android.graphics.Bitmap?,
     modifier: Modifier = Modifier,
 ) {
-    // Swipe left/right between the files of a multi-file document.
     val count = detail.files.size
     val current = clampSelectedIndex(selectedIndex, count)
-    val onSwipe: ((Int) -> Unit)? = remember(current, count, onSelect) {
-        if (count > 1) {
-            { step: Int -> (current + step).takeIf { it in 0 until count }?.let(onSelect); Unit }
-        } else {
-            null
-        }
+    val pagerState = rememberPagerState(initialPage = current) { count }
+    // Follow the finger: the settled page becomes the selected file (which also loads a PDF for it) ...
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page -> onSelect(page) }
     }
+    // ... and the buttons (or anything else changing the selection) move the pager.
+    LaunchedEffect(current) {
+        if (pagerState.currentPage != current && pagerState.targetPage != current) pagerState.animateScrollToPage(current)
+    }
+    var zoomed by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState.currentPage) { zoomed = false }
+
     Column(modifier.fillMaxSize()) {
         if (exporting) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        AnimatedContent(
-            targetState = viewer,
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = { TijoriMotion.fadeThrough() },
-            contentKey = { it.key },
-            label = "detailViewer",
-        ) { target ->
-            when (target) {
-                ViewerState.Loading -> CenteredBox { CircularProgressIndicator(color = ViewerContent) }
-                is ViewerState.Error -> CenteredBox {
-                    Text(
-                        target.message,
-                        modifier = Modifier.padding(TijoriTheme.spacing.lg),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                is ViewerState.Image -> {
-                    val image = remember(target.bitmap) { target.bitmap.asImageBitmap() }
-                    ZoomableImage(image, "Image", Modifier, onSwipe = onSwipe)
-                }
-                is ViewerState.Pdf -> PdfViewer(target.renderer, target.aspectRatios, onSwipe = onSwipe)
+            userScrollEnabled = !zoomed,
+            pageSpacing = TijoriTheme.spacing.md,
+            beyondViewportPageCount = 1,
+            key = { index -> detail.files.getOrNull(index)?.id ?: index },
+        ) { page ->
+            val file = detail.files.getOrNull(page)
+            if (file != null) {
+                FilePage(
+                    file = file,
+                    isCurrent = page == current,
+                    viewer = viewer,
+                    loadImage = loadImage,
+                    onZoomChanged = { z -> if (page == pagerState.currentPage) zoomed = z },
+                )
             }
         }
         ViewerControls(detail = detail, selectedIndex = selectedIndex, onSelect = onSelect, onInfo = onInfo)
+    }
+}
+
+/** One page of the pager: an image (decoded on demand), or the PDF viewer once its file is the selected one. */
+@Composable
+private fun FilePage(
+    file: EntryFile,
+    isCurrent: Boolean,
+    viewer: ViewerState,
+    loadImage: suspend (String) -> android.graphics.Bitmap?,
+    onZoomChanged: (Boolean) -> Unit,
+) {
+    if (file.mimeType != "application/pdf") {
+        var failed by remember(file.id) { mutableStateOf(false) }
+        val bitmap by produceState<ImageBitmap?>(null, file.id) {
+            val loaded = loadImage(file.id)
+            failed = loaded == null
+            value = loaded?.asImageBitmap()
+        }
+        val image = bitmap
+        when {
+            image != null -> ZoomableImage(image, "Image", Modifier, onZoomChanged = onZoomChanged)
+            failed -> CenteredBox { Text("Could not open this file.", color = MaterialTheme.colorScheme.error) }
+            else -> CenteredBox { CircularProgressIndicator(color = ViewerContent) }
+        }
+        return
+    }
+    when {
+        isCurrent && viewer is ViewerState.Pdf && viewer.fileId == file.id -> PdfViewer(viewer.renderer, viewer.aspectRatios)
+        isCurrent && viewer is ViewerState.Error -> CenteredBox {
+            Text(viewer.message, modifier = Modifier.padding(TijoriTheme.spacing.lg), color = MaterialTheme.colorScheme.error)
+        }
+        isCurrent -> CenteredBox { CircularProgressIndicator(color = ViewerContent) }
+        else -> CenteredBox { Text("PDF", style = MaterialTheme.typography.titleLarge, color = ViewerMuted) }
     }
 }
 

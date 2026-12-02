@@ -1,9 +1,10 @@
 package com.mjolnir.tijori.ui.entries.detail
 
-import kotlin.math.abs
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.animation.AnimatedVisibility
@@ -15,7 +16,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,38 +74,6 @@ private const val MaxScale = 6f
 private const val DoubleTapScale = 2.5f
 private const val ZoomedThreshold = 1.01f
 private const val PageIndicatorLingerMillis = 1200L
-private val SwipeDistance = 72.dp
-
-/**
- * Horizontal swipe between files: a single-finger drag that is mostly horizontal and longer than
- * [SwipeDistance] calls [onSwipe] with +1 (swipe left: next file) or -1 (swipe right: previous file), as long
- * as [enabled] says so (not while zoomed in). It only observes the gesture (initial pass, nothing consumed),
- * so pinch, pan and scroll in the viewer keep working.
- */
-internal fun Modifier.fileSwipe(enabled: () -> Boolean, onSwipe: (Int) -> Unit): Modifier =
-    pointerInput(onSwipe) {
-        val threshold = SwipeDistance.toPx()
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            var dx = 0f
-            var dy = 0f
-            var multiTouch = false
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.changes.size > 1) multiTouch = true
-                event.changes.firstOrNull { it.id == down.id }?.let { change ->
-                    if (change.pressed) {
-                        val delta = change.positionChange()
-                        dx += delta.x
-                        dy += delta.y
-                    }
-                }
-            } while (event.changes.any { it.pressed })
-            if (!multiTouch && enabled() && abs(dx) > threshold && abs(dx) > 2f * abs(dy)) {
-                onSwipe(if (dx < 0f) 1 else -1)
-            }
-        }
-    }
 
 /**
  * Pinch to zoom (1x..6x), drag to pan within the image bounds, double-tap to toggle 1x and 2.5x.
@@ -116,11 +84,15 @@ internal fun ZoomableImage(
     bitmap: ImageBitmap,
     description: String,
     modifier: Modifier = Modifier,
-    onSwipe: ((Int) -> Unit)? = null,
+    onZoomChanged: (Boolean) -> Unit = {},
 ) {
     val scale = remember { Animatable(MinScale) }
     val offset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val scope = rememberCoroutineScope()
+    // The pager around this image may only scroll while the image is not zoomed in.
+    LaunchedEffect(scale) {
+        snapshotFlow { scale.value > ZoomedThreshold }.distinctUntilChanged().collect(onZoomChanged)
+    }
 
     Image(
         bitmap = bitmap,
@@ -129,9 +101,6 @@ internal fun ZoomableImage(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .then(
-                if (onSwipe != null) Modifier.fileSwipe(enabled = { scale.value < ZoomedThreshold }, onSwipe = onSwipe) else Modifier,
-            )
             .pointerInput(bitmap) {
                 detectTapGestures(
                     onDoubleTap = { tap ->
@@ -151,14 +120,24 @@ internal fun ZoomableImage(
                 )
             }
             .pointerInput(bitmap) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val newScale = (scale.value * zoom).coerceIn(MinScale, MaxScale)
-                    val newOffset = if (newScale <= MinScale) {
-                        Offset.Zero
-                    } else {
-                        clampOffset(offset.value + pan, newScale, size, bitmap)
-                    }
-                    scope.snapTo(scale, offset, newScale, newOffset)
+                // Pinch always zooms; a single finger only pans once zoomed in. At 1x a one-finger drag is left
+                // unconsumed, so the surrounding pager can swipe to the next file.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val multiTouch = event.changes.count { it.pressed } > 1
+                        if (multiTouch || scale.value > ZoomedThreshold) {
+                            val newScale = (scale.value * event.calculateZoom()).coerceIn(MinScale, MaxScale)
+                            val newOffset = if (newScale <= MinScale) {
+                                Offset.Zero
+                            } else {
+                                clampOffset(offset.value + event.calculatePan(), newScale, size, bitmap)
+                            }
+                            scope.snapTo(scale, offset, newScale, newOffset)
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }
             .graphicsLayer {
@@ -197,7 +176,6 @@ internal fun PdfViewer(
     renderer: PdfPageRenderer,
     aspectRatios: List<Float>,
     modifier: Modifier = Modifier,
-    onSwipe: ((Int) -> Unit)? = null,
 ) {
     val spacing = TijoriTheme.spacing
     val listState = rememberLazyListState()
@@ -211,8 +189,7 @@ internal fun PdfViewer(
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .background(Color(0xFF15161A))
-            .then(if (onSwipe != null) Modifier.fileSwipe(enabled = { true }, onSwipe = onSwipe) else Modifier),
+            .background(Color(0xFF15161A)),
     ) {
         val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
         LazyColumn(
