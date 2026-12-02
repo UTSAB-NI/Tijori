@@ -1,6 +1,9 @@
 package com.mjolnir.tijori.ui.entries.owner
 
+import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
+import com.mjolnir.tijori.data.vault.thumbnail.EntryThumbnailLoader
+import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mjolnir.tijori.domain.model.EntryFilter
@@ -50,6 +53,7 @@ class OwnerViewModel @AssistedInject constructor(
     entries: EntryRepository,
     categoryRepository: CategoryRepository,
     personRepository: PersonRepository,
+    private val thumbnails: EntryThumbnailLoader,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -95,6 +99,10 @@ class OwnerViewModel @AssistedInject constructor(
     }.distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OwnerUiState())
+
+    /** Thumbnail of a row's first file, or null (no file, unreadable). Decoded off the main thread, cached. */
+    suspend fun cover(row: EntryRowUi): Bitmap? =
+        row.coverMimeType?.let { thumbnails.loadCover(row.coverFileId, it) }
 
     fun onFolderChange(id: String?) = folderId.update { id }
 

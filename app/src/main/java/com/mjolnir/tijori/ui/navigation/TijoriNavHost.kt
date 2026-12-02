@@ -111,6 +111,9 @@ fun TijoriNavHost(showAuthIntro: Boolean = false) {
                             entryId = key.entryId,
                             onBack = { backStack.removeLastOrNull() },
                             onEdit = { backStack.add(EditEntryRoute(it)) },
+                            onAddAnother = { categoryId, ownerId, folderId ->
+                                backStack.add(AddRoute(categoryId, ownerId, folderId))
+                            },
                         )
                     }
                     entry<EditEntryRoute> { key ->

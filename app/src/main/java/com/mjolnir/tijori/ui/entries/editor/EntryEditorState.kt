@@ -9,6 +9,7 @@ import com.mjolnir.tijori.domain.model.Folder
 import com.mjolnir.tijori.domain.model.SaveResult
 import com.mjolnir.tijori.domain.model.SupersedeDecision
 import com.mjolnir.tijori.domain.rules.EntryLimits
+import com.mjolnir.tijori.domain.rules.DocumentNames
 import com.mjolnir.tijori.domain.rules.EntryRules
 import com.mjolnir.tijori.domain.rules.FileLabels
 import java.time.LocalDate
@@ -38,6 +39,10 @@ data class EntryEditorState(
     val docDay: Long? = null,
     val expiryDay: Long? = null,
     val note: String = "",
+    /** Amount as typed; blank = none. */
+    val amountText: String = "",
+    /** Name the app would give when [title] is left blank ("" when no prefix applies). */
+    val autoTitle: String = "",
     val files: List<EditorFile> = emptyList(),
     val isSaving: Boolean = false,
     val isImporting: Boolean = false,
@@ -47,7 +52,7 @@ data class EntryEditorState(
 ) {
     val canSave: Boolean
         get() = !isLoading && !isSaving && !isImporting && ownerId != null && categoryId != null &&
-            validate(this) == null
+            DocumentNames.isAmountInputValid(amountText) && validate(this) == null
 }
 
 /** Why an incoming file was not added. */
@@ -86,8 +91,11 @@ fun validationMessage(error: EntryValidationError): String = when (error) {
 fun EditorFile.toDraftFile() = DraftFile(fileId, FileLabels.sanitize(label), mimeType, sizeBytes)
 
 /** First validation problem of the editor content, or null when it can be saved. */
+/** The title that will be saved: what was typed, else the generated name. */
+fun effectiveTitle(state: EntryEditorState): String = state.title.trim().ifEmpty { state.autoTitle }
+
 fun validate(state: EntryEditorState): EntryValidationError? =
-    EntryRules.validateTitle(state.title)
+    EntryRules.validateTitle(effectiveTitle(state))
         ?: EntryRules.validateNote(state.note)
         ?: EntryRules.validateFiles(state.files.map { it.toDraftFile() })
 
@@ -101,7 +109,7 @@ fun toDraft(
     supersede: SupersedeDecision,
 ) = EntryDraft(
     id = entryId,
-    title = state.title.trim(),
+    title = effectiveTitle(state),
     ownerId = ownerId,
     categoryId = categoryId,
     folderId = state.folderId,
@@ -112,6 +120,7 @@ fun toDraft(
     archived = archived,
     files = state.files.map { it.toDraftFile() },
     supersede = supersede,
+    amountMinor = DocumentNames.parseAmountMinor(state.amountText),
 )
 
 /** Appends [file]; the caller has already checked [rejectionFor]. */

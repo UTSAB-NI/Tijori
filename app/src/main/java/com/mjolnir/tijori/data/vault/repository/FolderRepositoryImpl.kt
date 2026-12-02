@@ -1,5 +1,8 @@
 package com.mjolnir.tijori.data.vault.repository
 
+import java.time.ZoneId
+import java.time.LocalDate
+import com.mjolnir.tijori.domain.rules.FolderReminderPolicy
 import com.mjolnir.tijori.domain.rules.NAME_PREFIX_MAX
 import androidx.room.withTransaction
 import com.mjolnir.tijori.data.vault.CatalogDirtyFlag
@@ -38,6 +41,7 @@ class FolderRepositoryImpl @Inject constructor(
             createdAt = System.currentTimeMillis(),
             namePrefix = namePrefix.trim().take(NAME_PREFIX_MAX),
             reminderDay = reminderDay?.takeIf { it in 1..31 },
+            lastReminderMonth = FolderReminderPolicy.markOnSave(LocalDate.now(), reminderDay?.takeIf { it in 1..31 }),
         )
         folderDao.insert(entity)
         dirty.markDirty()
@@ -63,9 +67,26 @@ class FolderRepositoryImpl @Inject constructor(
             val current = folderDao.getById(id) ?: return@withTransaction
             val check = NameRules.validate(name, folderDao.getAll().map { it.name }, ignoring = current.name)
             if (check !is NameCheck.Valid) return@withTransaction
-            folderDao.update(id, check.name, namePrefix.trim().take(NAME_PREFIX_MAX), reminderDay?.takeIf { it in 1..31 })
+            val day = reminderDay?.takeIf { it in 1..31 }
+            folderDao.update(id, check.name, namePrefix.trim().take(NAME_PREFIX_MAX), day)
+            if (day != null && day != current.reminderDay) {
+                FolderReminderPolicy.markOnSave(LocalDate.now(), day)?.let { folderDao.setLastReminderMonth(id, it) }
+            }
             dirty.markDirty()
         }
+    }
+
+    override suspend fun takeDueReminders(today: LocalDate): Int = db.withTransaction {
+        val monthStart = today.withDayOfMonth(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        var due = 0
+        for (folder in folderDao.getWithReminder()) {
+            val day = folder.reminderDay ?: continue
+            if (!FolderReminderPolicy.isDue(today, day, folder.lastReminderMonth)) continue
+            folderDao.setLastReminderMonth(folder.id, FolderReminderPolicy.monthIndex(today))
+            // Already added a document this month: nothing to remind about.
+            if (entryDao.countCreatedSince(folder.id, monthStart) == 0) due++
+        }
+        due
     }
 
     // Entries become folderless (explicit, in addition to the ON DELETE SET NULL foreign key).

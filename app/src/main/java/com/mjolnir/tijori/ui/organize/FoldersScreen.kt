@@ -1,5 +1,16 @@
 package com.mjolnir.tijori.ui.organize
 
+import com.mjolnir.tijori.domain.rules.NameCheck
+import com.mjolnir.tijori.domain.rules.NAME_PREFIX_MAX
+import com.mjolnir.tijori.domain.model.Folder
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -105,12 +116,12 @@ fun FoldersScreen(
 
     editingId?.let { id ->
         val editing = state.rows.firstOrNull { it.folder.id == id }?.folder
-        NameDialog(
-            title = if (editing == null) "New folder" else "Rename folder",
-            initialName = editing?.name.orEmpty(),
+        FolderDialog(
+            title = if (editing == null) "New folder" else "Edit folder",
+            initial = editing,
             validate = { raw -> validateFolderName(raw, state.rows.map { it.folder }, editing?.name) },
-            onSave = { name ->
-                viewModel.save(editing?.id, name)
+            onSave = { name, prefix, day ->
+                viewModel.save(editing?.id, name, prefix, day)
                 editingId = null
             },
             onDismiss = { editingId = null },
@@ -151,7 +162,10 @@ private fun FolderListRow(
         headlineContent = { Text(row.folder.name) },
         modifier = modifier,
         onClick = onEdit,
-        supportingContent = { Text("${row.entryCount} ${entriesWord(row.entryCount)}") },
+        supportingContent = {
+            val reminder = row.folder.reminderDay?.let { " \u00B7 reminder on day $it" }.orEmpty()
+            Text("${row.entryCount} ${entriesWord(row.entryCount)}$reminder")
+        },
         leadingContent = {
             Icon(
                 Icons.Filled.Place,
@@ -166,7 +180,7 @@ private fun FolderListRow(
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text("Rename") },
+                        text = { Text("Edit") },
                         onClick = {
                             menuOpen = false
                             onEdit()
@@ -182,5 +196,71 @@ private fun FolderListRow(
                 }
             }
         },
+    )
+}
+
+/** Create/edit dialog of a folder: name, optional name prefix for generated document names, optional monthly reminder. */
+@Composable
+private fun FolderDialog(
+    title: String,
+    initial: Folder?,
+    validate: (String) -> NameCheck,
+    onSave: (name: String, prefix: String, reminderDay: Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
+    var prefix by rememberSaveable { mutableStateOf(initial?.namePrefix.orEmpty()) }
+    var dayText by rememberSaveable { mutableStateOf(initial?.reminderDay?.toString().orEmpty()) }
+    var touched by rememberSaveable { mutableStateOf(false) }
+    val check = validate(name)
+    val day = dayText.toIntOrNull()
+    val dayValid = dayText.isBlank() || day in 1..31
+    val error = if (touched) nameErrorMessage(check) else null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.md)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; touched = true },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = prefix,
+                    onValueChange = { prefix = it.take(NAME_PREFIX_MAX) },
+                    label = { Text("Name prefix (optional)") },
+                    singleLine = true,
+                    supportingText = { Text("Overrides the category's prefix, e.g. \"Scooter service\".") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = dayText,
+                    onValueChange = { dayText = it.filter(Char::isDigit).take(2) },
+                    label = { Text("Monthly reminder day (optional)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = !dayValid,
+                    supportingText = {
+                        Text(if (dayValid) "A notification on this day each month to add a document." else "Enter a day from 1 to 31.")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    touched = true
+                    if (check is NameCheck.Valid && dayValid) onSave(check.name, prefix.trim(), day)
+                },
+                enabled = check is NameCheck.Valid && dayValid,
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

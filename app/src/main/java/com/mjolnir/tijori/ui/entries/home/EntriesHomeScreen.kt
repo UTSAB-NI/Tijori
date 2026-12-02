@@ -76,6 +76,7 @@ import com.mjolnir.tijori.ui.entries.shared.EntryRow
 import com.mjolnir.tijori.ui.entries.shared.EntryRowStyle
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
 import com.mjolnir.tijori.ui.entries.shared.ExpiryBadges
+import com.mjolnir.tijori.ui.entries.shared.TileExpiryBadges
 import com.mjolnir.tijori.ui.entries.shared.ExpiryBadges
 import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
 import com.mjolnir.tijori.ui.entries.shared.PersonAvatar
@@ -485,13 +486,13 @@ private fun CategoryTileCard(
         ) {
             IconChip(categoryIcon(tile.iconKey), colors.container, colors.content)
             Spacer(Modifier.size(spacing.xs))
-            Text(tile.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(tile.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 countLabel(tile.count, "document"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            ExpiryBadges(expired = tile.expiredCount, soon = tile.expiringCount)
+            TileExpiryBadges(expired = tile.expiredCount, soon = tile.expiringCount)
             if (reorder != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     IconButton(onClick = { reorder.onMove(-1) }, enabled = reorder.canEarlier) {

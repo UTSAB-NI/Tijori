@@ -5,6 +5,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.mjolnir.tijori.domain.repository.EntryRepository
+import com.mjolnir.tijori.domain.repository.FolderRepository
 import com.mjolnir.tijori.domain.repository.ReminderMark
 import com.mjolnir.tijori.domain.rules.ReminderPolicy
 import dagger.assisted.Assisted
@@ -13,12 +14,16 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-/** Daily check: one privacy-safe summary notification for entries crossing a reminder threshold. */
+/**
+ * Daily check: one privacy-safe summary notification for entries crossing a reminder threshold, and one for
+ * folders whose monthly "add a document" reminder is due.
+ */
 @HiltWorker
 class ReminderWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val repository: EntryRepository,
+    private val folders: FolderRepository,
     private val prefs: ReminderPrefs,
     private val notifier: ReminderNotifier,
 ) : CoroutineWorker(context, params) {
@@ -33,9 +38,8 @@ class ReminderWorker @AssistedInject constructor(
                 ReminderPolicy.nextThreshold(daysLeft, entry.lastReminderThreshold)?.let { put(entry.id, ReminderMark(expiry, it)) }
             }
         }
-        if (fired.isEmpty()) return Result.success()
-        val updated = repository.setReminderThresholds(fired)
-        notifier.notifySummary(updated)
+        if (fired.isNotEmpty()) notifier.notifySummary(repository.setReminderThresholds(fired))
+        notifier.notifyFolders(folders.takeDueReminders(today))
         return Result.success()
     }
 }

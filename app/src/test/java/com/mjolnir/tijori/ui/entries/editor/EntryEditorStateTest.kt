@@ -4,6 +4,7 @@ import com.mjolnir.tijori.domain.category
 import com.mjolnir.tijori.domain.entry
 import com.mjolnir.tijori.domain.model.EntryValidationError
 import com.mjolnir.tijori.domain.model.SaveResult
+import com.mjolnir.tijori.domain.model.SupersedeDecision
 import com.mjolnir.tijori.domain.rules.EntryLimits
 import com.mjolnir.tijori.domain.rules.EntryRules
 import org.junit.Assert.assertEquals
@@ -114,4 +115,31 @@ class OrphansOnClearTest {
     @Test fun keepsStagedWhenCommitted() = assertTrue(orphansOnClear(true, false, staged).isEmpty())
 
     @Test fun keepsStagedWhileSaveInFlight() = assertTrue(orphansOnClear(false, true, staged).isEmpty())
+}
+
+class EditorAutoTitleTest {
+    private val files = listOf(EditorFile("f", null, "image/jpeg", 10, isNew = true))
+
+    @Test
+    fun blankTitleFallsBackToGeneratedName() {
+        val s = EntryEditorState(ownerId = "o", categoryId = "c", autoTitle = "Servicing invoice 2027-07-02", files = files)
+        assertEquals("Servicing invoice 2027-07-02", effectiveTitle(s))
+        assertEquals(null, validate(s))
+        assertEquals("Servicing invoice 2027-07-02", toDraft(null, s, "o", "c", false, false, SupersedeDecision.Ask).title)
+    }
+
+    @Test
+    fun typedTitleWinsAndNoNameAtAllStaysInvalid() {
+        val typed = EntryEditorState(title = " Mine ", autoTitle = "X 2027-01-01", files = files)
+        assertEquals("Mine", effectiveTitle(typed))
+        assertEquals(EntryValidationError.TitleEmpty, validate(EntryEditorState(files = files)))
+    }
+
+    @Test
+    fun amountIsParsedIntoTheDraftAndBadTextBlocksSaving() {
+        val ok = EntryEditorState(ownerId = "o", categoryId = "c", title = "t", amountText = "1,250.5", files = files)
+        assertEquals(125_050L, toDraft(null, ok, "o", "c", false, false, SupersedeDecision.Ask).amountMinor)
+        assertTrue(ok.canSave)
+        assertFalse(ok.copy(amountText = "12x").canSave)
+    }
 }

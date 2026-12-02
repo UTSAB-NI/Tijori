@@ -1,5 +1,8 @@
 package com.mjolnir.tijori.ui.entries.editor
 
+import com.mjolnir.tijori.domain.rules.DocumentNames
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -180,6 +183,7 @@ fun EntryEditorScreen(
                 scannerAvailable = scannerAvailable,
                 onTitleChange = viewModel::onTitleChange,
                 onNoteChange = viewModel::onNoteChange,
+                onAmountChange = viewModel::onAmountChange,
                 onOwnerChange = viewModel::onOwnerChange,
                 onCategoryChange = viewModel::onCategoryChange,
                 onFolderChange = viewModel::onFolderChange,
@@ -226,6 +230,7 @@ private fun EditorContent(
     scannerAvailable: Boolean,
     onTitleChange: (String) -> Unit,
     onNoteChange: (String) -> Unit,
+    onAmountChange: (String) -> Unit,
     onOwnerChange: (String) -> Unit,
     onCategoryChange: (String) -> Unit,
     onFolderChange: (String?) -> Unit,
@@ -263,8 +268,15 @@ private fun EditorContent(
             value = state.title,
             onValueChange = onTitleChange,
             label = { Text("Title") },
+            placeholder = { if (state.autoTitle.isNotEmpty()) Text(state.autoTitle) },
             singleLine = true,
-            supportingText = { Text("${state.title.length}/${EntryLimits.MAX_TITLE}") },
+            supportingText = {
+                if (state.title.isBlank() && state.autoTitle.isNotEmpty()) {
+                    Text("Leave empty to name it automatically")
+                } else {
+                    Text("${state.title.length}/${EntryLimits.MAX_TITLE}")
+                }
+            },
             isError = state.title.length > EntryLimits.MAX_TITLE,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -297,6 +309,18 @@ private fun EditorContent(
         )
         DatePickerField(label = "Document date", epochDay = state.docDay, onEpochDayChange = onDocDayChange)
         DatePickerField(label = "Expiry date", epochDay = state.expiryDay, onEpochDayChange = onExpiryChange)
+        OutlinedTextField(
+            value = state.amountText,
+            onValueChange = onAmountChange,
+            label = { Text("Amount (optional)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            isError = !DocumentNames.isAmountInputValid(state.amountText),
+            supportingText = {
+                if (!DocumentNames.isAmountInputValid(state.amountText)) Text("Enter a number, for example 1250.50")
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
         OutlinedTextField(
             value = state.note,
             onValueChange = onNoteChange,

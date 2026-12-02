@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.ui.organize
 
+import com.mjolnir.tijori.domain.rules.NAME_PREFIX_MAX
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -261,9 +262,10 @@ private fun CategoryEditDialog(
     var iconKey by rememberSaveable { mutableStateOf(initial.iconKey) }
     var colorKey by rememberSaveable { mutableStateOf(initial.colorKey) }
     var keepsOne by rememberSaveable { mutableStateOf(initial.keepsOne) }
+    var namePrefix by rememberSaveable { mutableStateOf(initial.namePrefix) }
     var touched by rememberSaveable { mutableStateOf(false) }
 
-    val edited = CategoryEditState(name, iconKey, colorKey, keepsOne, initial.groupByFolder).withIcon(iconKey).withColor(colorKey)
+    val edited = CategoryEditState(name, iconKey, colorKey, keepsOne, initial.groupByFolder, namePrefix).withIcon(iconKey).withColor(colorKey)
     val check = edited.validate(otherNames, ownName)
     val error = if (touched) nameErrorMessage(check) else null
 
@@ -324,6 +326,14 @@ private fun CategoryEditDialog(
                         }
                     }
                 }
+                OutlinedTextField(
+                    value = namePrefix,
+                    onValueChange = { namePrefix = it.take(NAME_PREFIX_MAX) },
+                    label = { Text("Name prefix (optional)") },
+                    singleLine = true,
+                    supportingText = { Text("New documents get this plus their date, e.g. \"Servicing invoice 2027-07-02\".") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 SwitchSettingsRow(
                     title = "Keeps one current entry",
                     subtitle = "When you add a new entry of this category for the same person, " +

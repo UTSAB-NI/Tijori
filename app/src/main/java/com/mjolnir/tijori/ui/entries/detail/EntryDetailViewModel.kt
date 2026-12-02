@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.ui.entries.detail
 
+import com.mjolnir.tijori.domain.rules.DocumentNames
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -126,6 +127,7 @@ fun metadataRows(
         add(MetaRow("Folder", summary.folderName ?: "None"))
         add(MetaRow("Document date", entry.docDate?.let(formatDate) ?: "Not set"))
         add(MetaRow("Expiry", expiry ?: "Not set"))
+        entry.amountMinor?.let { add(MetaRow("Amount", DocumentNames.format(it))) }
         if (entry.note.isNotBlank()) add(MetaRow("Note", entry.note))
     }
 }

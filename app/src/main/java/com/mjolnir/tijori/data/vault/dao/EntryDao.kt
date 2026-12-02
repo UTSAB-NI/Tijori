@@ -55,6 +55,9 @@ interface EntryDao {
         excludeId: String = "",
     ): List<String>
 
+    @Query("SELECT COUNT(*) FROM entries WHERE folderId = :folderId AND createdAt >= :sinceMillis")
+    suspend fun countCreatedSince(folderId: String, sinceMillis: Long): Int
+
     @Query("SELECT id FROM entries")
     suspend fun getAllIds(): List<String>
 

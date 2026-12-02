@@ -14,6 +14,7 @@ import com.mjolnir.tijori.domain.repository.CategoryRepository
 import com.mjolnir.tijori.domain.repository.EntryRepository
 import com.mjolnir.tijori.domain.repository.FolderRepository
 import com.mjolnir.tijori.domain.repository.PersonRepository
+import com.mjolnir.tijori.domain.rules.DocumentNames
 import com.mjolnir.tijori.domain.rules.EntryLimits
 import com.mjolnir.tijori.domain.rules.NameCheck
 import com.mjolnir.tijori.domain.rules.NameRules
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -48,6 +50,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What the inline "create new..." dialog creates. */
+private const val AMOUNT_INPUT_MAX = 16
+
 enum class CreateKind { Person, Category, Folder }
 
 @HiltViewModel(assistedFactory = EntryEditorViewModel.Factory::class)
@@ -112,6 +116,29 @@ class EntryEditorViewModel @AssistedInject constructor(
             importer.sweepScannerCache()
             if (entryId == null) loadDefaults() else loadExisting(entryId)
         }
+        // Keep the suggested name ("<prefix> <date>") in step with category, folder, date and existing names.
+        viewModelScope.launch {
+            val existingTitles = _state.map { it.categoryId }.distinctUntilChanged().flatMapLatest { categoryId ->
+                if (categoryId == null) {
+                    flowOf(emptySet())
+                } else {
+                    entries.observeSummaries(EntryFilter(categoryId = categoryId), LocalDate.now())
+                        .map { list -> list.filter { it.entry.id != entryId }.mapTo(mutableSetOf()) { it.entry.title } }
+                }
+            }
+            combine(
+                _state.map { Triple(it.categoryId, it.folderId, it.docDay) }.distinctUntilChanged(),
+                categories,
+                folders,
+                existingTitles,
+            ) { (categoryId, folderId, docDay), cats, flds, titles ->
+                val prefix = DocumentNames.effectivePrefix(
+                    flds.firstOrNull { it.id == folderId }?.namePrefix,
+                    cats.firstOrNull { it.id == categoryId }?.namePrefix,
+                )
+                DocumentNames.generate(prefix, docDay?.let(LocalDate::ofEpochDay) ?: LocalDate.now(), titles)
+            }.distinctUntilChanged().collect { auto -> _state.update { it.copy(autoTitle = auto) } }
+        }
     }
 
     private suspend fun loadDefaults() {
@@ -147,6 +174,7 @@ class EntryEditorViewModel @AssistedInject constructor(
                 docDay = e.docDate?.toEpochDay(),
                 expiryDay = e.expiryDate?.toEpochDay(),
                 note = e.note,
+                amountText = e.amountMinor?.let(DocumentNames::amountToInput).orEmpty(),
                 files = detail.files.sortedBy { f -> f.position }
                     .map { f -> EditorFile(f.id, f.label, f.mimeType, f.sizeBytes, isNew = false) },
             )
@@ -158,6 +186,8 @@ class EntryEditorViewModel @AssistedInject constructor(
     fun onOwnerChange(id: String) = _state.update { it.copy(ownerId = id) }
     fun onCategoryChange(id: String) = _state.update { it.copy(categoryId = id) }
     fun onFolderChange(id: String?) = _state.update { it.copy(folderId = id) }
+    fun onAmountChange(text: String) =
+        _state.update { it.copy(amountText = text.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(AMOUNT_INPUT_MAX)) }
     fun onDocDayChange(day: Long?) = _state.update { it.copy(docDay = day) }
     fun dismissMessage() = _state.update { it.copy(message = null) }
     fun dismissSupersedeOffer() = _state.update { it.copy(supersedeOffer = null) }

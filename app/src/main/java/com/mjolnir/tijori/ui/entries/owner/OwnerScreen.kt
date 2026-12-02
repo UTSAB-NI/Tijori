@@ -1,5 +1,21 @@
 package com.mjolnir.tijori.ui.entries.owner
 
+import com.mjolnir.tijori.ui.entries.shared.TileExpiryBadges
+import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.produceState
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +96,7 @@ private sealed interface OwnerBody {
         val folderGroups: List<FolderGroup>,
         val grouped: Boolean,
         val showFolderChips: Boolean,
+        val header: String?,
     ) : OwnerBody
 }
 
@@ -132,6 +149,7 @@ fun OwnerScreen(
                 folderGroups = listing.folderGroups,
                 grouped = listing.grouped,
                 showFolderChips = folderKey == null && !listing.grouped,
+                header = listing.header,
             )
         }
     }
@@ -224,7 +242,16 @@ fun OwnerScreen(
                             modifier = Modifier.fillMaxSize().padding(spacing.xxl),
                         )
                     } else {
-                        DocumentList(rows = target.rows, onEntryClick = onEntryClick)
+                        if (folderKey != null) {
+                            FolderGallery(
+                                rows = target.rows,
+                                header = target.header,
+                                onEntryClick = onEntryClick,
+                                cover = viewModel::cover,
+                            )
+                        } else {
+                            DocumentList(rows = target.rows, onEntryClick = onEntryClick)
+                        }
                     }
                 }
             }
@@ -347,7 +374,7 @@ private fun FolderCard(group: FolderGroup, onClick: () -> Unit, modifier: Modifi
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    countLabel(group.count, "document"),
+                    listOfNotNull(countLabel(group.count, "document"), group.totalLabel).joinToString(" \u00B7 "),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
@@ -357,6 +384,135 @@ private fun FolderCard(group: FolderGroup, onClick: () -> Unit, modifier: Modifi
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * The documents of one folder as a gallery of cards (first-page thumbnail, name, date, amount) or as a
+ * list, with the folder total on top. A card opens its document straight away.
+ */
+@Composable
+private fun FolderGallery(
+    rows: List<EntryRowUi>,
+    header: String?,
+    onEntryClick: (String) -> Unit,
+    cover: suspend (EntryRowUi) -> Bitmap?,
+) {
+    val spacing = TijoriTheme.spacing
+    var gallery by rememberSaveable { mutableStateOf(true) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = spacing.lg, end = spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                header.orEmpty(),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { gallery = !gallery }) { Text(if (gallery) "List" else "Gallery") }
+        }
+        if (gallery) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = spacing.lg,
+                    top = spacing.xs,
+                    end = spacing.lg,
+                    bottom = fabClearance(),
+                ),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                items(rows, key = { it.id }, contentType = { "card" }) { row ->
+                    val onClick = remember(row.id, onEntryClick) { { onEntryClick(row.id) } }
+                    GalleryCard(
+                        row = row,
+                        onClick = onClick,
+                        cover = cover,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = TijoriMotion.effects(),
+                            placementSpec = TijoriMotion.spatial(),
+                            fadeOutSpec = TijoriMotion.effects(),
+                        ),
+                    )
+                }
+                item(key = "bottom-inset", span = { GridItemSpan(maxLineSpan) }, contentType = "inset") {
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+                }
+            }
+        } else {
+            DocumentList(rows = rows, onEntryClick = onEntryClick)
+        }
+    }
+}
+
+@Composable
+private fun GalleryCard(
+    row: EntryRowUi,
+    onClick: () -> Unit,
+    cover: suspend (EntryRowUi) -> Bitmap?,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = TijoriTheme.spacing
+    val scheme = MaterialTheme.colorScheme
+    val thumbnail by produceState<ImageBitmap?>(null, row.coverFileId) { value = cover(row)?.asImageBitmap() }
+    VaultCard(onClick = onClick, modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Box(
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(scheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bitmap = thumbnail
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    if (row.coverMimeType == "application/pdf") "PDF" else "",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            if (row.fileCount > 1) {
+                Surface(
+                    color = scheme.surface.copy(alpha = 0.85f),
+                    contentColor = scheme.onSurface,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(spacing.sm),
+                ) {
+                    Text(
+                        "${row.fileCount} pages",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    )
+                }
+            }
+        }
+        Column(Modifier.padding(spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            Text(
+                row.title,
+                style = MaterialTheme.typography.titleSmall,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(row.docDateLabel, row.amountLabel).joinToString(" \u00B7 ").ifEmpty { " " },
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TileExpiryBadges(
+                expired = if (row.expiryTone == ExpiryTone.Expired) 1 else 0,
+                soon = if (row.expiryTone == ExpiryTone.Soon) 1 else 0,
             )
         }
     }

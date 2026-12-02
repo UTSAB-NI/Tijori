@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -113,8 +114,9 @@ fun EntryRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     EntryRowStyle.Owner -> {
+                        val info = listOfNotNull(row.docDateLabel, row.amountLabel, row.fileCountLabel).joinToString(" \u00B7 ")
                         Text(
-                            row.fileCountLabel,
+                            info,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -164,6 +166,24 @@ fun CompactEntryChip(row: EntryRowUi, onClick: () -> Unit, modifier: Modifier = 
         }
     }
 }
+
+/**
+ * Single-line badges for a grid tile, in a slot of fixed height so tiles with and without badges stay the
+ * same size. Short texts ("1 expired", "2 soon") so both can sit side by side.
+ */
+@Composable
+fun TileExpiryBadges(expired: Int, soon: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.heightIn(min = TileBadgeSlotHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.xs),
+    ) {
+        if (expired > 0) ExpiryBadge(text = "$expired expired", tone = ExpiryTone.Expired)
+        if (soon > 0) ExpiryBadge(text = "$soon soon", tone = ExpiryTone.Soon)
+    }
+}
+
+private val TileBadgeSlotHeight = 24.dp
 
 /** "N expired" and/or "N expiring soon" badges for a card; emits nothing when both are zero. */
 @OptIn(ExperimentalLayoutApi::class)

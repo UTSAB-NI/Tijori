@@ -113,6 +113,7 @@ data class CategoryEditState(
     val colorKey: String = DEFAULT_CATEGORY_COLOR_KEY,
     val keepsOne: Boolean = false,
     val groupByFolder: Boolean = false,
+    val namePrefix: String = "",
 ) {
     fun withIcon(key: String): CategoryEditState =
         copy(iconKey = if (key in CategoryIconKeys) key else DEFAULT_CATEGORY_ICON_KEY)
@@ -129,6 +130,7 @@ data class CategoryEditState(
             name = category.name,
             keepsOne = category.keepsOne,
             groupByFolder = category.groupByFolder,
+            namePrefix = category.namePrefix,
         ).withIcon(category.iconKey).withColor(category.colorKey)
     }
 }
@@ -196,9 +198,9 @@ class CategoriesViewModel @Inject constructor(
         viewModelScope.launch {
             runGuarded {
                 if (id == null) {
-                    categories.create(name, state.iconKey, state.colorKey, state.keepsOne, state.groupByFolder)
+                    categories.create(name, state.iconKey, state.colorKey, state.keepsOne, state.groupByFolder, state.namePrefix)
                 } else {
-                    categories.update(id, name, state.iconKey, state.colorKey, state.keepsOne, state.groupByFolder)
+                    categories.update(id, name, state.iconKey, state.colorKey, state.keepsOne, state.groupByFolder, state.namePrefix)
                 }
             }
         }

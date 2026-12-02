@@ -1,5 +1,22 @@
 package com.mjolnir.tijori.ui.entries.detail
 
+import com.mjolnir.tijori.ui.entries.shared.expiryLabel
+import com.mjolnir.tijori.domain.rules.DocumentNames
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Row
+import android.app.Activity
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -73,6 +90,7 @@ fun EntryDetailScreen(
     entryId: String,
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
+    onAddAnother: (categoryId: String, ownerId: String, folderId: String?) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: EntryDetailViewModel = hiltViewModel<EntryDetailViewModel, EntryDetailViewModel.Factory>(
         key = entryId,
@@ -108,26 +126,43 @@ fun EntryDetailScreen(
     val detail = (state as? DetailUiState.Loaded)?.detail
     val fileCount = detail?.files?.size ?: 0
 
+    // The viewer is always dark (like a photo viewer), so the status bar icons must be light while it is open.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previous = controller?.isAppearanceLightStatusBars
+        controller?.isAppearanceLightStatusBars = false
+        onDispose { if (previous != null) controller.isAppearanceLightStatusBars = previous }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = ViewerBackground,
+        contentColor = ViewerContent,
         // The viewers own the bottom (navigation bar) inset so content can scroll behind it.
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Horizontal + WindowInsetsSides.Top,
         ),
         topBar = {
-            TijoriTopBar(
-                title = { Text(detail?.summary?.entry?.title ?: "", maxLines = 1) },
-                navigationIcon = { BackNavigationIcon(onClick = onBack) },
+            ViewerTopBar(
+                title = detail?.summary?.entry?.title.orEmpty(),
+                subtitle = detail?.let { subtitleOf(it) },
+                onBack = onBack,
                 actions = {
                     if (detail != null) {
                         DetailActions(
                             detail = detail,
                             shareEnabled = canShareFile(true, viewer is ViewerState.Loading, fileCount),
                             exportEnabled = canExportPdf(fileCount, exporting),
-                            onEdit = { onEdit(entryId) },
-                            onInfo = { showInfo = true },
-                            onPin = viewModel::togglePinned,
                             onShare = { dialog = DetailDialog.ShareFile },
+                            onInfo = { showInfo = true },
+                            onEdit = { onEdit(entryId) },
+                            onPin = viewModel::togglePinned,
+                            onAddAnother = {
+                                val e = detail.summary.entry
+                                onAddAnother(e.categoryId, e.ownerId, e.folderId)
+                            },
                             onArchive = viewModel::toggleArchived,
                             onExport = { dialog = DetailDialog.ExportPdf },
                             onDelete = { dialog = DetailDialog.Delete },
@@ -155,6 +190,7 @@ fun EntryDetailScreen(
                     viewer = viewer,
                     exporting = exporting,
                     onSelect = viewModel::selectFile,
+                    onInfo = { showInfo = true },
                 )
             }
         }
@@ -195,39 +231,85 @@ private const val SHARE_WARNING =
     "Sharing sends a readable (decrypted) copy to the app you choose. " +
         "Tijori can't protect it once it leaves the app."
 
+private val ViewerBackground = Color(0xFF07080A)
+private val ViewerContent = Color(0xFFE8E6E1)
+private val ViewerMuted = Color(0xFFA8A6A0)
+
+/** "2 Jul 2027 · ₹1,250", or null when the entry has neither a date nor an amount. */
+private fun subtitleOf(detail: EntryDetail): String? {
+    val entry = detail.summary.entry
+    val date = entry.docDate?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    return listOfNotNull(date, entry.amountMinor?.let { DocumentNames.format(it) }).joinToString(" \u00B7 ").ifEmpty { null }
+}
+
+/** Slim top bar for the dark viewer: back, name with date and amount below it, then the actions. */
+@Composable
+private fun ViewerTopBar(
+    title: String,
+    subtitle: String?,
+    onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .padding(horizontal = TijoriTheme.spacing.xs, vertical = TijoriTheme.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ViewerContent)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = TijoriTheme.spacing.xs)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = ViewerContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ViewerMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        actions()
+    }
+}
+
 @Composable
 private fun DetailActions(
     detail: EntryDetail,
     shareEnabled: Boolean,
     exportEnabled: Boolean,
-    onEdit: () -> Unit,
-    onInfo: () -> Unit,
-    onPin: () -> Unit,
     onShare: () -> Unit,
+    onInfo: () -> Unit,
+    onEdit: () -> Unit,
+    onPin: () -> Unit,
+    onAddAnother: () -> Unit,
     onArchive: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val entry = detail.summary.entry
     var menuOpen by remember { mutableStateOf(false) }
-    IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit") }
-    IconButton(
-        onClick = onPin,
-        colors = IconButtonDefaults.iconButtonColors(
-            contentColor = if (entry.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    ) {
-        Icon(Icons.Filled.Star, contentDescription = if (entry.pinned) "Unpin" else "Pin")
-    }
     IconButton(onClick = onShare, enabled = shareEnabled) {
-        Icon(Icons.Filled.Share, contentDescription = "Share file")
+        Icon(Icons.Filled.Share, contentDescription = "Share file", tint = if (shareEnabled) ViewerContent else ViewerMuted)
     }
-    IconButton(onClick = onInfo) { Icon(Icons.Filled.Info, contentDescription = "Details") }
+    IconButton(onClick = onInfo) { Icon(Icons.Filled.Info, contentDescription = "Details", tint = ViewerContent) }
     Box {
         IconButton(onClick = { menuOpen = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "More actions")
+            Icon(Icons.Filled.MoreVert, contentDescription = "More actions", tint = ViewerContent)
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Edit") },
+                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                onClick = { menuOpen = false; onEdit() },
+            )
+            DropdownMenuItem(
+                text = { Text("Add another like this") },
+                leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                onClick = { menuOpen = false; onAddAnother() },
+            )
+            DropdownMenuItem(
+                text = { Text(if (entry.pinned) "Unpin" else "Pin to Home") },
+                leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
+                onClick = { menuOpen = false; onPin() },
+            )
             DropdownMenuItem(
                 text = { Text("Export as one PDF") },
                 enabled = exportEnabled,
@@ -255,20 +337,10 @@ private fun LoadedContent(
     viewer: ViewerState,
     exporting: Boolean,
     onSelect: (Int) -> Unit,
+    onInfo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
-        if (detail.files.size > 1) {
-            PrimaryScrollableTabRow(selectedTabIndex = clampSelectedIndex(selectedIndex, detail.files.size)) {
-                detail.files.forEachIndexed { index, file ->
-                    Tab(
-                        selected = index == selectedIndex,
-                        onClick = { onSelect(index) },
-                        text = { Text(fileTabLabel(file, index), maxLines = 1) },
-                    )
-                }
-            }
-        }
         if (exporting) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
@@ -280,7 +352,7 @@ private fun LoadedContent(
             label = "detailViewer",
         ) { target ->
             when (target) {
-                ViewerState.Loading -> CenteredBox { CircularProgressIndicator() }
+                ViewerState.Loading -> CenteredBox { CircularProgressIndicator(color = ViewerContent) }
                 is ViewerState.Error -> CenteredBox {
                     Text(
                         target.message,
@@ -290,10 +362,67 @@ private fun LoadedContent(
                 }
                 is ViewerState.Image -> {
                     val image = remember(target.bitmap) { target.bitmap.asImageBitmap() }
-                    ZoomableImage(image, "Image", Modifier.navigationBarsPadding())
+                    ZoomableImage(image, "Image", Modifier)
                 }
                 is ViewerState.Pdf -> PdfViewer(target.renderer, target.aspectRatios)
             }
+        }
+        ViewerControls(detail = detail, selectedIndex = selectedIndex, onSelect = onSelect, onInfo = onInfo)
+    }
+}
+
+/** Bottom bar: previous / "2 of 3 · Back" / next for multi-file documents, and the expiry state. */
+@Composable
+private fun ViewerControls(
+    detail: EntryDetail,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onInfo: () -> Unit,
+) {
+    val spacing = TijoriTheme.spacing
+    val count = detail.files.size
+    val index = clampSelectedIndex(selectedIndex, count)
+    val entry = detail.summary.entry
+    val expiry = remember(entry.expiryDate) { expiryLabel(LocalDate.now(), entry.expiryDate) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (count > 1) {
+            IconButton(onClick = { onSelect(index - 1) }, enabled = index > 0) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Previous file",
+                    tint = if (index > 0) ViewerContent else ViewerMuted,
+                )
+            }
+            Text(
+                "${index + 1} of $count \u00B7 ${fileTabLabel(detail.files[index], index)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = ViewerContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+            )
+            IconButton(onClick = { onSelect(index + 1) }, enabled = index < count - 1) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Next file",
+                    tint = if (index < count - 1) ViewerContent else ViewerMuted,
+                )
+            }
+        } else {
+            Text(
+                expiry ?: "Pinch to zoom, double-tap to fit",
+                style = MaterialTheme.typography.labelLarge,
+                color = ViewerMuted,
+                modifier = Modifier.weight(1f).padding(horizontal = spacing.md),
+            )
+            TextButton(onClick = onInfo) { Text("Details", color = ViewerContent) }
         }
     }
 }

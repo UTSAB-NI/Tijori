@@ -48,10 +48,16 @@ class FoldersViewModel @Inject constructor(
     private val _pending = MutableStateFlow<DeleteFlow>(DeleteFlow.Idle)
     val pendingDelete: StateFlow<DeleteFlow> = _pending.asStateFlow()
 
-    fun save(id: String?, name: String) {
+    fun save(id: String?, name: String, namePrefix: String, reminderDay: Int?) {
         val trimmed = name.trim()
         viewModelScope.launch {
-            runGuarded { if (id == null) folders.create(trimmed) else folders.update(id, trimmed) }
+            runGuarded {
+                if (id == null) {
+                    folders.create(trimmed, namePrefix, reminderDay)
+                } else {
+                    folders.update(id, trimmed, namePrefix, reminderDay)
+                }
+            }
         }
     }
 

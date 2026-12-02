@@ -3,6 +3,8 @@ package com.mjolnir.tijori.ui.entries.owner
 import androidx.compose.runtime.Immutable
 import com.mjolnir.tijori.domain.model.EntrySummary
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
+import com.mjolnir.tijori.domain.rules.DocumentNames
+import com.mjolnir.tijori.ui.entries.shared.countLabel
 import com.mjolnir.tijori.ui.entries.shared.isExpired
 import com.mjolnir.tijori.ui.entries.shared.isExpiringSoon
 import com.mjolnir.tijori.ui.entries.shared.toRowUi
@@ -21,6 +23,8 @@ data class OwnerListing(
     val folderGroups: List<FolderGroup> = emptyList(),
     /** True when [folderGroups] is what the screen shows instead of [rows]. */
     val grouped: Boolean = false,
+    /** "₹18,400 · 7 documents" over the folder's documents (folder route only). */
+    val header: String? = null,
 )
 
 /**
@@ -41,6 +45,8 @@ data class FolderGroup(
     val count: Int,
     val expiringCount: Int,
     val expiredCount: Int,
+    /** Sum of the documents' amounts, formatted; null when none has an amount. */
+    val totalLabel: String? = null,
 )
 
 /** Folder cards for [entries] (active ones): named folders by name, then "No folder" when there are loose documents. */
@@ -51,6 +57,7 @@ fun folderGroups(entries: List<EntrySummary>, today: LocalDate): List<FolderGrou
         count = own.size,
         expiringCount = own.count { isExpiringSoon(today, it.entry.expiryDate) },
         expiredCount = own.count { isExpired(today, it.entry.expiryDate) },
+        totalLabel = totalLabel(own),
     )
     val named = entries.filter { it.entry.folderId != null }
         .groupBy { it.entry.folderId!! }
@@ -58,6 +65,18 @@ fun folderGroups(entries: List<EntrySummary>, today: LocalDate): List<FolderGrou
         .sortedBy { it.name.lowercase() }
     val loose = entries.filter { it.entry.folderId == null }
     return if (loose.isEmpty()) named else named + group(NO_FOLDER_KEY, "No folder", loose)
+}
+
+/** Formatted sum of the amounts in [entries], or null when none has one. */
+fun totalLabel(entries: List<EntrySummary>): String? {
+    val amounts = entries.mapNotNull { it.entry.amountMinor }
+    return if (amounts.isEmpty()) null else DocumentNames.format(amounts.sum())
+}
+
+/** "₹18,400 · 7 documents" (or just the count without amounts) for a folder's [entries]. */
+fun folderHeader(entries: List<EntrySummary>): String {
+    val count = countLabel(entries.size, "document")
+    return totalLabel(entries)?.let { "$it \u00B7 $count" } ?: count
 }
 
 /** The entries of one folder route ([NO_FOLDER_KEY] means the folderless ones). */
@@ -77,8 +96,10 @@ fun ownerView(
     folderKey: String?,
     archived: Boolean,
 ): OwnerListing = when {
-    folderKey != null ->
-        OwnerListing(emptyList(), null, inFolder(entries, folderKey).map { it.toRowUi(today) })
+    folderKey != null -> {
+        val own = inFolder(entries, folderKey)
+        OwnerListing(emptyList(), null, own.map { it.toRowUi(today) }, header = folderHeader(own))
+    }
     // No named folder yet (e.g. older documents): skip the cards, a lone "No folder" card is a pointless step.
     !archived && entries.any { it.entry.folderId != null } ->
         OwnerListing(emptyList(), null, emptyList(), folderGroups(entries, today), grouped = true)
