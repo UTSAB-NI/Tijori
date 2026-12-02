@@ -1,6 +1,6 @@
 package com.mjolnir.tijori.ui.entries.owner
 
-import com.mjolnir.tijori.ui.entries.shared.TileExpiryBadges
+import com.mjolnir.tijori.ui.entries.shared.ExpiryBadge
 import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
@@ -480,6 +480,13 @@ private fun GalleryCard(
                     color = scheme.onSurfaceVariant,
                 )
             }
+            if (row.expiryTone != ExpiryTone.None && row.expiryLabel != null) {
+                ExpiryBadge(
+                    text = row.expiryLabel,
+                    tone = row.expiryTone,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(spacing.sm),
+                )
+            }
             if (row.fileCount > 1) {
                 Surface(
                     color = scheme.surface.copy(alpha = 0.85f),
@@ -499,20 +506,16 @@ private fun GalleryCard(
             Text(
                 row.title,
                 style = MaterialTheme.typography.titleSmall,
-                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                listOfNotNull(row.docDateLabel, row.amountLabel).joinToString(" \u00B7 ").ifEmpty { " " },
+            val info = listOfNotNull(row.docDateLabel, row.amountLabel).joinToString(" \u00B7 ")
+            if (info.isNotEmpty()) Text(
+                info,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-            TileExpiryBadges(
-                expired = if (row.expiryTone == ExpiryTone.Expired) 1 else 0,
-                soon = if (row.expiryTone == ExpiryTone.Soon) 1 else 0,
             )
         }
     }
