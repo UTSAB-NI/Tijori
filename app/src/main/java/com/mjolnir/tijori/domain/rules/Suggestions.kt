@@ -45,6 +45,12 @@ object Suggestions {
                     }
                 }
                 FieldKind.Text, FieldKind.Number -> {
+                    val fromLabel = labelledValueFor(field, parsed)
+                    if (fromLabel != null) {
+                        usedCodes += fromLabel
+                        out += SuggestionTarget.Field(field.id, field.label, fromLabel, isDate = false)
+                        return@forEach
+                    }
                     val words = labelStems(field.label)
                     val labelled = parsed.codes.filter { c -> words.any { w -> c.context.contains(w) } }.take(2)
                     val picked = when {
@@ -62,11 +68,42 @@ object Suggestions {
         return out.take(MAX_TOTAL).map { Suggestion(it) }
     }
 
+    /** Abbreviations printed on cards for a field: "D.L.No" for a licence number, "B.G" for blood group, ... */
+    private val ALIASES: Map<String, List<String>> = mapOf(
+        "licen" to listOf("dlno", "dl", "licno", "lno"),
+        "blood" to listOf("bg", "bloodgroup", "bgroup"),
+        "categ" to listOf("cat", "class"),
+        "citiz" to listOf("cno", "ctzno"),
+        "accou" to listOf("acno", "acc"),
+        "polic" to listOf("polno", "pno"),
+    )
+
+    private val BLOOD_VALUE = Regex("""^(AB|A|B|O)\s*(\+|-|\+ve|-ve|positive|negative)?$""", RegexOption.IGNORE_CASE)
+
+    private fun squash(s: String) = s.lowercase(Locale.ROOT).filter { it.isLetter() }
+
+    /** The value of a printed "Label: value" line that names this field, by its words or a known abbreviation. */
+    private fun labelledValueFor(field: CategoryField, parsed: ParsedText): String? {
+        val stems = labelStems(field.label).ifEmpty { listOf(squash(field.label).take(5)) }.filter { it.isNotEmpty() }
+        val aliases = stems.flatMap { ALIASES[it].orEmpty() }
+        val isBlood = stems.any { it == "blood" }
+        for (pair in parsed.pairs) {
+            val label = squash(pair.label)
+            if (label.isEmpty()) continue
+            val matches = stems.any { label.contains(it) } || aliases.any { label == it }
+            if (!matches) continue
+            val value = pair.value.trim()
+            if (isBlood && !BLOOD_VALUE.matches(value)) continue
+            if (value.length in 1..FieldRules.MAX_VALUE) return if (isBlood) value.uppercase(Locale.ROOT) else value
+        }
+        return null
+    }
+
     /** Words of a field label reduced to 5-letter stems ("Licence number" -> "licen", "numbe"), ignoring short words. */
     private fun labelStems(label: String): List<String> =
         label.lowercase(Locale.ROOT).split(Regex("""[^a-z]+""")).filter { it.length >= 4 && it !in STOP }.map { it.take(5) }
 
-    private val STOP = setOf("number", "code", "issued", "from", "name", "date", "authority", "office", "class", "doctor", "hospital")
+    private val STOP = setOf("number", "code", "issued", "from", "name", "date", "authority", "office", "doctor", "hospital")
     private val BIRTH = Regex("""birth|dob""")
     private val EXPIRY = Regex("""expir|valid|renew|due""")
 }

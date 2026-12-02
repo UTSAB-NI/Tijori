@@ -36,7 +36,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         EntryFieldValueEntity::class,
         PendingDeletionEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class VaultDatabase : RoomDatabase() {
@@ -83,8 +83,8 @@ abstract class VaultDatabase : RoomDatabase() {
         /** Default fields offered per default category: id, category, label, kind, sort order. */
         val DEFAULT_FIELDS: List<Array<Any>> = listOf(
             arrayOf(DEFAULT_FIELD_PREFIX + "license_number", CATEGORY_LICENSE, "Licence number", "Number", 0),
-            arrayOf(DEFAULT_FIELD_PREFIX + "license_class", CATEGORY_LICENSE, "Class", "Text", 1),
-            arrayOf(DEFAULT_FIELD_PREFIX + "license_office", CATEGORY_LICENSE, "Issuing office", "Text", 2),
+            arrayOf(DEFAULT_FIELD_PREFIX + "license_blood", CATEGORY_LICENSE, "Blood group", "Text", 1),
+            arrayOf(DEFAULT_FIELD_PREFIX + "license_category", CATEGORY_LICENSE, "Category", "Text", 2),
             arrayOf(DEFAULT_FIELD_PREFIX + "citizenship_number", CATEGORY_CITIZENSHIP, "Citizenship number", "Number", 0),
             arrayOf(DEFAULT_FIELD_PREFIX + "citizenship_district", CATEGORY_CITIZENSHIP, "Issued from", "Text", 1),
             arrayOf(DEFAULT_FIELD_PREFIX + "id_number", CATEGORY_ID, "ID number", "Number", 0),
@@ -117,6 +117,23 @@ abstract class VaultDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 (data only): the Licence category asks for blood group and vehicle category instead of class and
+         * issuing office. The two old defaults are removed only when no document holds a value for them.
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                seedFields(db)
+                listOf("fld_license_class", "fld_license_office").forEach { id ->
+                    db.execSQL(
+                        "DELETE FROM category_fields WHERE id = ? AND NOT EXISTS " +
+                            "(SELECT 1 FROM entry_field_values WHERE fieldId = ?)",
+                        arrayOf(id, id),
+                    )
+                }
+            }
+        }
+
         private val nativeLoaded: Boolean by lazy {
             // sqlcipher-android does not load its native library itself (see docs/entries/proofs.md).
             System.loadLibrary("sqlcipher")
@@ -139,7 +156,7 @@ abstract class VaultDatabase : RoomDatabase() {
             return Room.databaseBuilder(context.applicationContext, VaultDatabase::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(key, null, wal))
                 .setJournalMode(if (wal) JournalMode.WRITE_AHEAD_LOGGING else JournalMode.TRUNCATE)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(VaultCallback)
                 .build()
         }

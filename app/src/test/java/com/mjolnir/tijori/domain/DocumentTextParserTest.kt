@@ -133,3 +133,54 @@ class DocumentTextParserTest {
         assertFalse(s.isEmpty())
     }
 }
+
+class NepaliLicenceTest {
+    private val today = LocalDate.of(2026, 12, 3)
+    private fun parse(text: String) = DocumentTextParser.parse(text, today)
+    private fun field(id: String, label: String, kind: FieldKind) = CategoryField(id, "cat_license", label, kind, 0)
+
+    private val card = """
+        Driving License
+        D.L.No: 01-06-00123456
+        Name: ASHA KUMARI
+        D.O.B: 12-03-1990
+        D.O.I: 05-04-2020
+        D.O.E: 04-04-2030
+        B.G: AB+
+        Category: A
+    """.trimIndent()
+
+    private val fields = listOf(
+        field("num", "Licence number", FieldKind.Number),
+        field("bg", "Blood group", FieldKind.Text),
+        field("cat", "Category", FieldKind.Text),
+    )
+
+    @Test fun datesAreClassifiedFromTheAbbreviations() {
+        val kinds = parse(card).dates.associate { it.date to it.kind }
+        assertEquals(DateKind.Birth, kinds[LocalDate.of(1990, 3, 12)])
+        assertEquals(DateKind.Document, kinds[LocalDate.of(2020, 4, 5)])
+        assertEquals(DateKind.Expiry, kinds[LocalDate.of(2030, 4, 4)])
+    }
+
+    @Test fun suggestionsFillTheLicenceFieldsFromTheirAbbreviations() {
+        val targets = Suggestions.build(parse(card), fields).map { it.target }
+        assertTrue(SuggestionTarget.DocDate(LocalDate.of(2020, 4, 5)) in targets)
+        assertTrue(SuggestionTarget.ExpiryDate(LocalDate.of(2030, 4, 4)) in targets)
+        fun valueOf(id: String) = targets.filterIsInstance<SuggestionTarget.Field>().firstOrNull { it.fieldId == id }?.value
+        assertEquals("01-06-00123456", valueOf("num"))
+        assertEquals("AB+", valueOf("bg"))
+        assertEquals("A", valueOf("cat"))
+    }
+
+    @Test fun bloodGroupMustLookLikeOne() {
+        val p = parse("B.G: Kathmandu")
+        assertTrue(Suggestions.build(p, listOf(field("bg", "Blood group", FieldKind.Text))).isEmpty())
+    }
+
+    @Test fun bikramSambatYearsAreNotMistakenForADocumentDate() {
+        // 2078 is a Bikram Sambat year; read as AD it would be the far future and must not be offered as an issue date.
+        val p = parse("D.O.I: 2078-05-12")
+        assertTrue(p.dates.none { it.kind == DateKind.Document })
+    }
+}

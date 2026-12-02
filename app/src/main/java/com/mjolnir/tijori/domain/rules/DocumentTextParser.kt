@@ -16,12 +16,16 @@ data class AmountHit(val minor: Long, val strong: Boolean)
 /** A code-like token (licence, policy, account number) and the lower-case text just before it, for label matching. */
 data class CodeHit(val value: String, val context: String)
 
+/** A "Label: value" line ("B.G: AB", "D.L.No: 01-06-00123456", "Category: A"); [label] is lower case. */
+data class LabelledValue(val label: String, val value: String)
+
 data class ParsedText(
     val dates: List<DateHit> = emptyList(),
     val amounts: List<AmountHit> = emptyList(),
     val codes: List<CodeHit> = emptyList(),
+    val pairs: List<LabelledValue> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = dates.isEmpty() && amounts.isEmpty() && codes.isEmpty()
+    val isEmpty: Boolean get() = dates.isEmpty() && amounts.isEmpty() && codes.isEmpty() && pairs.isEmpty()
 
     companion object {
         /** The readings of several files as one: distinct dates and codes in order, amounts strongest and largest first. */
@@ -34,6 +38,7 @@ data class ParsedText(
                     .sortedWith(compareByDescending<Map.Entry<Long, Boolean>> { it.value }.thenByDescending { it.key })
                     .take(4).map { AmountHit(it.key, it.value) },
                 codes = parts.flatMap { it.codes }.distinctBy { it.value }.take(8),
+                pairs = parts.flatMap { it.pairs }.distinct().take(30),
             )
         }
     }
@@ -50,8 +55,8 @@ object DocumentTextParser {
 
     private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
-    private val EXPIRY_WORDS = Regex("""\b(expiry|expires|expiration|expire|exp|valid\s*(until|upto|up\s*to|till|thru|to)|validity|due\s*date|renew)\b""")
-    private val DOCUMENT_WORDS = Regex("""\b(issue|issued|date\s*of\s*issue|doi|invoice\s*date|bill\s*date|dated|date|issued\s*on|service\s*date|purchase)\b""")
+    private val EXPIRY_WORDS = Regex("""\b(expiry|expires|expiration|expire|exp|d\.?o\.?e|date\s*of\s*expiry|valid\s*(until|upto|up\s*to|till|thru|to)|validity|due\s*date|renew)\b""")
+    private val DOCUMENT_WORDS = Regex("""\b(issue|issued|date\s*of\s*issue|d\.?o\.?i|invoice\s*date|bill\s*date|dated|date|issued\s*on|service\s*date|purchase)\b""")
     private val BIRTH_WORDS = Regex("""\b(birth|dob|d\.o\.b|born)\b""")
     private val STRONG_AMOUNT_WORDS = Regex("""\b(grand\s*total|total|net\s*payable|amount\s*payable|amount\s*due|balance\s*due|payable|amount\s*paid|paid|balance)\b""")
     private val MONEY_WORDS = Regex("""\b(total|amount|net|payable|paid|due|balance|grand|subtotal|fee|fees|price|mrp|cost|charges|rs|inr|usd|eur|rupees)\b""")
@@ -74,7 +79,12 @@ object DocumentTextParser {
             val (blanked, found) = extractDates(line, today)
             // The line above only lends its meaning to a lone date when it is a label, not another date line.
             val label = if (previous.isNotEmpty() && extractDates(previous, today).second.isNotEmpty()) "" else previous
-            found.forEach { date -> dates += DateHit(date, classifyDate(line, label, date, today)) }
+            found.forEach { date ->
+                val kind = classifyDate(line, label, date, today)
+                // A document or birth date cannot be far in the future (e.g. a Bikram Sambat year read as AD).
+                if ((kind == DateKind.Document || kind == DateKind.Birth) && date.isAfter(today.plusYears(1))) return@forEach
+                dates += DateHit(date, kind)
+            }
             collectAmounts(line, previous, blanked, amounts)
             collectCodes(blanked, previous, codes)
         }
@@ -82,8 +92,19 @@ object DocumentTextParser {
             .sortedWith(compareByDescending<Map.Entry<Long, Boolean>> { it.value }.thenByDescending { it.key })
             .take(MAX_AMOUNTS)
             .map { AmountHit(it.key, it.value) }
-        return ParsedText(dates.toList(), orderedAmounts, codes.values.take(MAX_CODES))
+        return ParsedText(dates.toList(), orderedAmounts, codes.values.take(MAX_CODES), labelledValues(lines))
     }
+
+    private val PAIR = Regex("""^\s*([A-Za-z][A-Za-z.\s]{0,23}?)\s*[:\-]\s*(\S.{0,60})$""")
+
+    /** Lines shaped like "Label: value", the way licences and cards print their fields. */
+    private fun labelledValues(lines: List<String>): List<LabelledValue> =
+        lines.mapNotNull { line ->
+            val m = PAIR.find(line) ?: return@mapNotNull null
+            val label = m.groupValues[1].trim().lowercase(Locale.ROOT)
+            val value = m.groupValues[2].trim().trimEnd('.', ',')
+            if (label.length < 2 || value.isEmpty()) null else LabelledValue(label, value)
+        }.distinct()
 
     /** All dates in [line] and the line with those spans blanked (so their digits are not read as amounts or codes). */
     private fun extractDates(line: String, today: LocalDate): Pair<String, List<LocalDate>> {
@@ -115,7 +136,7 @@ object DocumentTextParser {
     }
 
     private fun toDate(year: Int, month: Int, day: Int, today: LocalDate): LocalDate? = try {
-        LocalDate.of(year, month, day).takeIf { it.year in 1950..(today.year + 40) }
+        LocalDate.of(year, month, day).takeIf { it.year in 1950..(today.year + 30) }
     } catch (_: DateTimeException) {
         null
     }
