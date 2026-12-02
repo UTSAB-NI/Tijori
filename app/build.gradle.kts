@@ -100,6 +100,7 @@ dependencies {
     // Document scanner (Google Play services, ML Kit)
     implementation(libs.play.services.mlkit.document.scanner)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.text.recognition.devanagari)
 
     implementation(libs.androidx.exifinterface)
 

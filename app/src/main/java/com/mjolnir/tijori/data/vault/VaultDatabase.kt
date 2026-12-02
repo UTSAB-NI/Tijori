@@ -36,7 +36,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         EntryFieldValueEntity::class,
         PendingDeletionEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class VaultDatabase : RoomDatabase() {
@@ -85,8 +85,7 @@ abstract class VaultDatabase : RoomDatabase() {
             arrayOf(DEFAULT_FIELD_PREFIX + "license_number", CATEGORY_LICENSE, "Licence number", "Number", 0),
             arrayOf(DEFAULT_FIELD_PREFIX + "license_blood", CATEGORY_LICENSE, "Blood group", "Text", 1),
             arrayOf(DEFAULT_FIELD_PREFIX + "license_category", CATEGORY_LICENSE, "Category", "Text", 2),
-            arrayOf(DEFAULT_FIELD_PREFIX + "citizenship_number", CATEGORY_CITIZENSHIP, "Citizenship number", "Number", 0),
-            arrayOf(DEFAULT_FIELD_PREFIX + "citizenship_district", CATEGORY_CITIZENSHIP, "Issued from", "Text", 1),
+            arrayOf(DEFAULT_FIELD_PREFIX + "citizenship_number", CATEGORY_CITIZENSHIP, "Citizenship certificate number", "Number", 0),
             arrayOf(DEFAULT_FIELD_PREFIX + "id_number", CATEGORY_ID, "ID number", "Number", 0),
             arrayOf(DEFAULT_FIELD_PREFIX + "id_authority", CATEGORY_ID, "Issuing authority", "Text", 1),
             arrayOf(DEFAULT_FIELD_PREFIX + "medical_provider", CATEGORY_MEDICAL, "Doctor or hospital", "Text", 0),
@@ -134,6 +133,24 @@ abstract class VaultDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v6 (data only): Citizenship asks for the certificate number only (the issue date is the document date).
+         * The old "Citizenship number" field is renamed in place, keeping its values; "Issued from" goes unless used.
+         */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE category_fields SET label = 'Citizenship certificate number' " +
+                        "WHERE id = 'fld_citizenship_number' AND label = 'Citizenship number'",
+                )
+                db.execSQL(
+                    "DELETE FROM category_fields WHERE id = 'fld_citizenship_district' AND NOT EXISTS " +
+                        "(SELECT 1 FROM entry_field_values WHERE fieldId = 'fld_citizenship_district')",
+                )
+                seedFields(db)
+            }
+        }
+
         private val nativeLoaded: Boolean by lazy {
             // sqlcipher-android does not load its native library itself (see docs/entries/proofs.md).
             System.loadLibrary("sqlcipher")
@@ -156,7 +173,7 @@ abstract class VaultDatabase : RoomDatabase() {
             return Room.databaseBuilder(context.applicationContext, VaultDatabase::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(key, null, wal))
                 .setJournalMode(if (wal) JournalMode.WRITE_AHEAD_LOGGING else JournalMode.TRUNCATE)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .addCallback(VaultCallback)
                 .build()
         }

@@ -7,12 +7,19 @@ import java.util.Locale
 
 /** Where applying a suggestion writes. */
 sealed interface SuggestionTarget {
-    data class DocDate(val date: LocalDate) : SuggestionTarget
-    data class ExpiryDate(val date: LocalDate) : SuggestionTarget
+    /** [bs] is the printed Bikram Sambat date when [date] was converted from one. */
+    data class DocDate(val date: LocalDate, val bs: String? = null) : SuggestionTarget
+    data class ExpiryDate(val date: LocalDate, val bs: String? = null) : SuggestionTarget
     data class Amount(val minor: Long) : SuggestionTarget
 
     /** [value] is typed text, or an ISO date for date fields. */
-    data class Field(val fieldId: String, val label: String, val value: String, val isDate: Boolean) : SuggestionTarget
+    data class Field(
+        val fieldId: String,
+        val label: String,
+        val value: String,
+        val isDate: Boolean,
+        val bs: String? = null,
+    ) : SuggestionTarget
 }
 
 /** One tap-to-apply value read from a document. */
@@ -26,8 +33,8 @@ object Suggestions {
         val out = LinkedHashSet<SuggestionTarget>()
         val byKind = parsed.dates.groupBy { it.kind }
         val documentDates = byKind[DateKind.Document].orEmpty().ifEmpty { byKind[DateKind.Other].orEmpty() }
-        documentDates.map { it.date }.distinct().take(2).forEach { out += SuggestionTarget.DocDate(it) }
-        byKind[DateKind.Expiry].orEmpty().map { it.date }.distinct().take(2).forEach { out += SuggestionTarget.ExpiryDate(it) }
+        documentDates.distinctBy { it.date }.take(2).forEach { out += SuggestionTarget.DocDate(it.date, it.bs) }
+        byKind[DateKind.Expiry].orEmpty().distinctBy { it.date }.take(2).forEach { out += SuggestionTarget.ExpiryDate(it.date, it.bs) }
         parsed.amounts.take(2).forEach { out += SuggestionTarget.Amount(it.minor) }
 
         val usedCodes = mutableSetOf<String>()
@@ -40,8 +47,8 @@ object Suggestions {
                         EXPIRY.containsMatchIn(label) -> DateKind.Expiry
                         else -> DateKind.Document
                     }
-                    parsed.dates.filter { it.kind == kind }.map { it.date }.distinct().take(1).forEach {
-                        out += SuggestionTarget.Field(field.id, field.label, it.toString(), isDate = true)
+                    parsed.dates.filter { it.kind == kind }.distinctBy { it.date }.take(1).forEach {
+                        out += SuggestionTarget.Field(field.id, field.label, it.date.toString(), isDate = true, bs = it.bs)
                     }
                 }
                 FieldKind.Text, FieldKind.Number -> {
@@ -73,14 +80,25 @@ object Suggestions {
         "licen" to listOf("dlno", "dl", "licno", "lno"),
         "blood" to listOf("bg", "bloodgroup", "bgroup"),
         "categ" to listOf("cat", "class"),
-        "citiz" to listOf("cno", "ctzno"),
+        "citiz" to listOf("cno", "ctzno", "cn"),
         "accou" to listOf("acno", "acc"),
         "polic" to listOf("polno", "pno"),
     )
 
     private val BLOOD_VALUE = Regex("""^(AB|A|B|O)\s*(\+|-|\+ve|-ve|positive|negative)?$""", RegexOption.IGNORE_CASE)
 
-    private fun squash(s: String) = s.lowercase(Locale.ROOT).filter { it.isLetter() }
+    /** Letters (Devanagari vowel signs included) of [s], lower-cased, without spaces, dots or digits. */
+    private fun squash(s: String) = s.lowercase(Locale.ROOT).filter {
+        it.isLetter() || Character.getType(it) == Character.NON_SPACING_MARK.toInt() ||
+            Character.getType(it) == Character.COMBINING_SPACING_MARK.toInt()
+    }
+
+    /** Nepali words that name a field on a Devanagari card, matched anywhere in the printed label. */
+    private val NEPALI_LABEL_WORDS: Map<String, List<String>> = mapOf(
+        "citiz" to listOf("नागरिकता", "प्रमाणपत्र"),
+        "licen" to listOf("अनुमतिपत्र", "लाइसेन्स"),
+        "blood" to listOf("रक्त"),
+    )
 
     /** The value of a printed "Label: value" line that names this field, by its words or a known abbreviation. */
     private fun labelledValueFor(field: CategoryField, parsed: ParsedText): String? {
@@ -90,7 +108,8 @@ object Suggestions {
         for (pair in parsed.pairs) {
             val label = squash(pair.label)
             if (label.isEmpty()) continue
-            val matches = stems.any { label.contains(it) } || aliases.any { label == it }
+            val nepali = stems.flatMap { NEPALI_LABEL_WORDS[it].orEmpty() }
+            val matches = stems.any { label.contains(it) } || aliases.any { label == it } || nepali.any { label.contains(it) }
             if (!matches) continue
             val value = pair.value.trim()
             if (isBlood && !BLOOD_VALUE.matches(value)) continue

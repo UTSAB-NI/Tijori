@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.mjolnir.tijori.security.SecureFileStore
 import com.mjolnir.tijori.ui.detail.PdfPageRenderer
@@ -29,7 +30,8 @@ class OcrEngine @Inject constructor(
     @Suppress("unused") @ApplicationContext private val context: Context,
     private val fileStore: SecureFileStore,
 ) {
-    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val latin by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val devanagari by lazy { TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build()) }
     private val gate = Semaphore(1)
 
     /** The recognised text of [fileId], or "" when it cannot be read. */
@@ -70,11 +72,19 @@ class OcrEngine @Inject constructor(
         }
     }
 
-    private suspend fun recognize(bitmap: Bitmap): String = suspendCancellableCoroutine { cont ->
-        recognizer.process(InputImage.fromBitmap(bitmap, 0))
-            .addOnSuccessListener { if (cont.isActive) cont.resume(it.text) }
-            .addOnFailureListener { if (cont.isActive) cont.resume("") }
+    /** Latin first, then Devanagari (Nepali, Hindi): a Nepali certificate mixes both, and each model skips the other script. */
+    private suspend fun recognize(bitmap: Bitmap): String {
+        val a = run(latin, bitmap)
+        val b = run(devanagari, bitmap)
+        return if (b.isBlank()) a else "$a\n$b"
     }
+
+    private suspend fun run(recognizer: com.google.mlkit.vision.text.TextRecognizer, bitmap: Bitmap): String =
+        suspendCancellableCoroutine { cont ->
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { if (cont.isActive) cont.resume(it.text) }
+                .addOnFailureListener { if (cont.isActive) cont.resume("") }
+        }
 
     private companion object {
         const val PDF_MIME = "application/pdf"

@@ -526,11 +526,14 @@ private val SuggestionDateFormat: java.time.format.DateTimeFormatter =
     java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
 
 private fun suggestionLabel(target: SuggestionTarget): String = when (target) {
-    is SuggestionTarget.DocDate -> "Document date \u00B7 ${target.date.format(SuggestionDateFormat)}"
-    is SuggestionTarget.ExpiryDate -> "Expiry \u00B7 ${target.date.format(SuggestionDateFormat)}"
+    is SuggestionTarget.DocDate -> "Document date \u00B7 ${target.date.format(SuggestionDateFormat)}${bsNote(target.bs)}"
+    is SuggestionTarget.ExpiryDate -> "Expiry \u00B7 ${target.date.format(SuggestionDateFormat)}${bsNote(target.bs)}"
     is SuggestionTarget.Amount -> "Amount \u00B7 ${com.mjolnir.tijori.domain.rules.DocumentNames.format(target.minor)}"
     is SuggestionTarget.Field -> {
         val shown = if (target.isDate) runCatching { java.time.LocalDate.parse(target.value).format(SuggestionDateFormat) }.getOrDefault(target.value) else target.value
-        "${target.label} \u00B7 $shown"
+        "${target.label} \u00B7 $shown${bsNote(target.bs)}"
     }
 }
+
+/** " (BS 2075-05-12)" when the date was converted from the Nepali calendar. */
+private fun bsNote(bs: String?): String = if (bs == null) "" else " (BS $bs)"

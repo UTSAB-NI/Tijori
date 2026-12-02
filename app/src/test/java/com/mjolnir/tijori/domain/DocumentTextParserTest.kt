@@ -178,9 +178,71 @@ class NepaliLicenceTest {
         assertTrue(Suggestions.build(p, listOf(field("bg", "Blood group", FieldKind.Text))).isEmpty())
     }
 
-    @Test fun bikramSambatYearsAreNotMistakenForADocumentDate() {
-        // 2078 is a Bikram Sambat year; read as AD it would be the far future and must not be offered as an issue date.
+    @Test fun bikramSambatIssueDateIsConvertedNotMisreadAsTheFuture() {
         val p = parse("D.O.I: 2078-05-12")
-        assertTrue(p.dates.none { it.kind == DateKind.Document })
+        val hit = p.dates.single()
+        assertEquals(DateKind.Document, hit.kind)
+        assertEquals(LocalDate.of(2021, 8, 28), hit.date)
+        assertEquals("2078-05-12", hit.bs)
+    }
+}
+
+
+class NepaliCitizenshipTest {
+    private val today = LocalDate.of(2026, 12, 3)
+    private fun parse(text: String) = DocumentTextParser.parse(text, today)
+    private fun field(id: String, label: String, kind: FieldKind) = CategoryField(id, "cat_citizenship", label, kind, 0)
+    private val fields = listOf(field("num", "Citizenship certificate number", FieldKind.Number))
+
+    @Test fun devanagariDigitsAreReadLikeAsciiDigits() {
+        assertEquals("55-01-71-01234", DocumentTextParser.normalizeDigits("\u096B\u096B-\u0966\u0967-\u096D\u0967-\u0966\u0967\u0968\u0969\u096A"))
+    }
+
+    @Test fun writtenNepaliDateIsConverted() {
+        // "२०५५ साल असार २२ गते" = 2055 Ashar 22 BS = 6 Jul 1998
+        val hit = parse("\u0968\u0966\u096B\u096B \u0938\u093E\u0932 \u0905\u0938\u093E\u0930 \u0968\u0968 \u0917\u0924\u0947").dates.single()
+        assertEquals(LocalDate.of(1998, 7, 6), hit.date)
+        assertEquals("2055-03-22", hit.bs)
+    }
+
+    @Test fun latinRomanisedNepaliDateIsConverted() {
+        val hit = parse("Issued: 2075 Bhadra 6 gate").dates.single()
+        assertEquals(LocalDate.of(2018, 8, 22), hit.date)
+        assertEquals("2075-05-06", hit.bs)
+    }
+
+    @Test fun issueDateOnANepaliPageIsReadAsBsWhenTheAdReadingIsInTheFuture() {
+        // "जारी मिति: 2055/03/22": as AD that is in the future, so only the BS reading (6 Jul 1998) is kept.
+        val dates = parse("\u091C\u093E\u0930\u0940 \u092E\u093F\u0924\u093F: 2055/03/22").dates
+        assertEquals(1, dates.size)
+        assertEquals("2055-03-22", dates.single().bs)
+        assertEquals(LocalDate.of(1998, 7, 6), dates.single().date)
+        assertEquals(DateKind.Document, dates.single().kind)
+    }
+
+    @Test fun plainEnglishPageKeepsTwentyFiftyAsAd() {
+        val dates = parse("Valid until 2050-03-22").dates
+        assertEquals(LocalDate.of(2050, 3, 22), dates.single().date)
+        assertNull(dates.single().bs)
+    }
+
+    @Test fun certificateNumberIsReadFromADevanagariLabel() {
+        val text = "\u0928\u093E\u0917\u0930\u093F\u0915\u0924\u093E \u092A\u094D\u0930\u092E\u093E\u0923\u092A\u0924\u094D\u0930 \u0928\u0902.: \u096B\u096B-\u0966\u0967-\u096D\u0967-\u0966\u0967\u0968\u0969\u096A"
+        val value = Suggestions.build(parse(text), fields).map { it.target }
+            .filterIsInstance<SuggestionTarget.Field>().firstOrNull { it.fieldId == "num" }?.value
+        assertEquals("55-01-71-01234", value)
+    }
+
+    @Test fun certificateNumberAlsoComesFromAnEnglishLabel() {
+        val value = Suggestions.build(parse("Citizenship Certificate No.: 55-01-71-01234"), fields).map { it.target }
+            .filterIsInstance<SuggestionTarget.Field>().firstOrNull { it.fieldId == "num" }?.value
+        assertEquals("55-01-71-01234", value)
+    }
+
+    @Test fun issueDateSuggestionCarriesTheBsText() {
+        val t = Suggestions.build(parse("Date of issue: 2075-05-06"), fields).map { it.target }
+        val doc = t.filterIsInstance<SuggestionTarget.DocDate>().single()
+        assertEquals(LocalDate.of(2018, 8, 22), doc.date)
+        assertEquals("2075-05-06", doc.bs)
     }
 }
