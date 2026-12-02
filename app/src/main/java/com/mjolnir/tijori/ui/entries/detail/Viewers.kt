@@ -80,7 +80,7 @@ private const val PageIndicatorLingerMillis = 1200L
  * Scale and offset are read only inside `graphicsLayer { }`, so gestures never recompose.
  */
 @Composable
-internal fun ZoomableImage(
+fun ZoomableImage(
     bitmap: ImageBitmap,
     description: String,
     modifier: Modifier = Modifier,

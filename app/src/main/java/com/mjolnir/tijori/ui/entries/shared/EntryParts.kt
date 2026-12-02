@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.ui.entries.shared
 
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -74,12 +75,17 @@ fun EntryRow(
     style: EntryRowStyle,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Null outside selection mode; otherwise whether this row is picked. */
+    selected: Boolean? = null,
 ) {
     val spacing = TijoriTheme.spacing
     VaultCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        containerColor = if (selected == true) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            if (selected != null) stateDescription = if (selected) "Selected" else "Not selected"
+        },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(spacing.md),

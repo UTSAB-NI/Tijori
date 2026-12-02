@@ -35,6 +35,10 @@ data class OwnerRoute(
     val folderKey: String? = null,
 ) : NavKey
 
+/** Two documents of one folder side by side. */
+@Serializable
+data class CompareRoute(val entryIdA: String, val entryIdB: String) : NavKey
+
 @Serializable
 data class EntryDetailRoute(val entryId: String) : NavKey
 

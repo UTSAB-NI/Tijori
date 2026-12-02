@@ -1,5 +1,16 @@
 package com.mjolnir.tijori.ui.entries.owner
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import com.mjolnir.tijori.ui.entries.shared.folderIcon
 import com.mjolnir.tijori.ui.entries.shared.categoryColors
 import com.mjolnir.tijori.ui.entries.shared.DEFAULT_FOLDER_COLOR_KEY
@@ -118,6 +129,7 @@ fun OwnerScreen(
     onEntryClick: (String) -> Unit,
     onOpenSingle: (String) -> Unit,
     onFolderClick: (String) -> Unit,
+    onCompare: (String, String) -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: OwnerViewModel = hiltViewModel<OwnerViewModel, OwnerViewModel.Factory>(
@@ -250,6 +262,7 @@ fun OwnerScreen(
                                 rows = target.rows,
                                 header = target.header,
                                 onEntryClick = onEntryClick,
+                                onCompare = onCompare,
                                 cover = viewModel::cover,
                             )
                         } else {
@@ -301,7 +314,7 @@ private fun FilterRow(
 }
 
 @Composable
-private fun DocumentList(rows: List<EntryRowUi>, onEntryClick: (String) -> Unit) {
+private fun DocumentList(rows: List<EntryRowUi>, onEntryClick: (String) -> Unit, selected: Set<String>? = null) {
     val spacing = TijoriTheme.spacing
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -319,6 +332,7 @@ private fun DocumentList(rows: List<EntryRowUi>, onEntryClick: (String) -> Unit)
                 row = row,
                 style = EntryRowStyle.Owner,
                 onClick = onClick,
+                selected = selected?.let { row.id in it },
                 modifier = Modifier.animateItem(
                     fadeInSpec = TijoriMotion.effects(),
                     placementSpec = TijoriMotion.spatial(),
@@ -395,33 +409,64 @@ private fun FolderCard(group: FolderGroup, onClick: () -> Unit, modifier: Modifi
 
 /**
  * The documents of one folder as a gallery of cards (first-page thumbnail, name, date, amount) or as a
- * list, with the folder total on top. A card opens its document straight away.
+ * list, with the folder total on top. A card opens its document straight away. Pinch the grid (or tap the
+ * size button) for 1, 2 or 3 cards per row. "Compare" picks two documents and opens them side by side.
  */
 @Composable
 private fun FolderGallery(
     rows: List<EntryRowUi>,
     header: String?,
     onEntryClick: (String) -> Unit,
-    cover: suspend (EntryRowUi) -> Bitmap?,
+    onCompare: (String, String) -> Unit,
+    cover: suspend (EntryRowUi, Int) -> Bitmap?,
 ) {
     val spacing = TijoriTheme.spacing
     var gallery by rememberSaveable { mutableStateOf(true) }
+    var columns by rememberSaveable { mutableIntStateOf(2) }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var picked by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    // A document that disappeared (deleted, moved) cannot stay picked.
+    val pickedNow = remember(rows, picked) { picked.filter { id -> rows.any { it.id == id } } }
+    val onCardClick: (String) -> Unit = { id ->
+        if (selecting) {
+            picked = pickedNow.toggled(id)
+        } else {
+            onEntryClick(id)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = spacing.lg, end = spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                header.orEmpty(),
+                if (selecting) "Pick two to compare (${pickedNow.size}/2)" else header.orEmpty(),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            TextButton(onClick = { gallery = !gallery }) { Text(if (gallery) "List" else "Gallery") }
+            if (selecting) {
+                TextButton(onClick = { selecting = false; picked = emptyList() }) { Text("Cancel") }
+                TextButton(
+                    onClick = {
+                        onCompare(pickedNow[0], pickedNow[1])
+                        selecting = false
+                        picked = emptyList()
+                    },
+                    enabled = pickedNow.size == 2,
+                ) { Text("Compare") }
+            } else {
+                if (rows.size >= 2) TextButton(onClick = { selecting = true }) { Text("Compare") }
+                if (gallery) TextButton(onClick = { columns = nextColumns(columns) }) { Text("${columns}\u00D7") }
+                TextButton(onClick = { gallery = !gallery }) { Text(if (gallery) "List" else "Gallery") }
+            }
         }
         if (gallery) {
+            val size = remember(columns) { thumbnailSizeFor(columns) }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize(),
+                columns = GridCells.Fixed(columns),
+                modifier = Modifier.fillMaxSize().pinchColumns(columns) { columns = it },
                 contentPadding = PaddingValues(
                     start = spacing.lg,
                     top = spacing.xs,
@@ -432,11 +477,13 @@ private fun FolderGallery(
                 verticalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
                 items(rows, key = { it.id }, contentType = { "card" }) { row ->
-                    val onClick = remember(row.id, onEntryClick) { { onEntryClick(row.id) } }
+                    val onClick = remember(row.id, onCardClick) { { onCardClick(row.id) } }
                     GalleryCard(
                         row = row,
                         onClick = onClick,
                         cover = cover,
+                        thumbnailSize = size,
+                        selected = if (selecting) row.id in pickedNow else null,
                         modifier = Modifier.animateItem(
                             fadeInSpec = TijoriMotion.effects(),
                             placementSpec = TijoriMotion.spatial(),
@@ -449,8 +496,25 @@ private fun FolderGallery(
                 }
             }
         } else {
-            DocumentList(rows = rows, onEntryClick = onEntryClick)
+            DocumentList(
+                rows = rows,
+                onEntryClick = onCardClick,
+                selected = if (selecting) pickedNow.toSet() else null,
+            )
         }
+    }
+}
+
+/** Observes a two-finger pinch on the grid (initial pass, nothing consumed) and asks for [columns] to change. */
+private fun Modifier.pinchColumns(columns: Int, onChange: (Int) -> Unit): Modifier = pointerInput(columns) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var zoom = 1f
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } > 1) zoom *= event.calculateZoom()
+        } while (event.changes.any { it.pressed })
+        columnsAfterPinch(columns, zoom)?.let(onChange)
     }
 }
 
@@ -458,13 +522,23 @@ private fun FolderGallery(
 private fun GalleryCard(
     row: EntryRowUi,
     onClick: () -> Unit,
-    cover: suspend (EntryRowUi) -> Bitmap?,
+    cover: suspend (EntryRowUi, Int) -> Bitmap?,
+    thumbnailSize: Int,
+    selected: Boolean?,
     modifier: Modifier = Modifier,
 ) {
     val spacing = TijoriTheme.spacing
     val scheme = MaterialTheme.colorScheme
-    val thumbnail by produceState<ImageBitmap?>(null, row.coverFileId) { value = cover(row)?.asImageBitmap() }
-    VaultCard(onClick = onClick, modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+    val thumbnail by produceState<ImageBitmap?>(null, row.coverFileId, thumbnailSize) {
+        value = cover(row, thumbnailSize)?.asImageBitmap()
+    }
+    VaultCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            if (selected != null) stateDescription = if (selected) "Selected" else "Not selected"
+        },
+        containerColor = if (selected == true) scheme.primaryContainer else scheme.surfaceContainerLow,
+    ) {
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(scheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
@@ -483,6 +557,16 @@ private fun GalleryCard(
                     style = MaterialTheme.typography.titleLarge,
                     color = scheme.onSurfaceVariant,
                 )
+            }
+            if (selected == true) {
+                Surface(
+                    color = scheme.primary,
+                    contentColor = scheme.onPrimary,
+                    shape = CircleShape,
+                    modifier = Modifier.align(Alignment.TopStart).padding(spacing.sm).size(28.dp),
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.padding(4.dp))
+                }
             }
             if (row.expiryTone != ExpiryTone.None && row.expiryLabel != null) {
                 ExpiryBadge(

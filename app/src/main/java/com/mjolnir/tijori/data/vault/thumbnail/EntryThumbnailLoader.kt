@@ -41,8 +41,46 @@ class EntryThumbnailLoader @Inject constructor(
         }
     }
 
+    // Sharper previews for the big gallery sizes: memory only (never written to disk), at most a few kept.
+    private val largeCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    /**
+     * Preview of an entry's cover at about [size] px (longest side for images, width for PDF pages). Sizes up to
+     * the stored thumbnail use the normal encrypted thumbnail; larger ones are decoded from the file each time
+     * they miss the memory cache.
+     */
+    suspend fun loadCover(coverFileId: String?, mimeType: String, size: Int): Bitmap? {
+        if (coverFileId == null) return null
+        if (size <= THUMB_SIZE) return loadCover(coverFileId, mimeType)
+        val key = "$coverFileId@$size"
+        largeCache.get(key)?.let { return it }
+        return gate.withPermit {
+            largeCache.get(key)
+                ?: withContext(Dispatchers.IO) { runCatching { decodeSized(coverFileId, mimeType, size) }.getOrNull() }
+                    ?.also { largeCache.put(key, it) }
+        }
+    }
+
+    private suspend fun decodeSized(fileId: String, mimeType: String, size: Int): Bitmap? =
+        if (mimeType == "application/pdf") {
+            val file = fileStore.decryptToTemp(fileId, SecureFileStore.VIEWER_DIR, "thumb.pdf")
+            try {
+                val renderer = PdfPageRenderer(file)
+                try { renderer.render(0, size) } finally { renderer.close() }
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        } else {
+            decodeBitmapWithExif(fileStore.readAll(fileId), size)
+        }
+
     /** Called when the app locks: no decoded previews stay in memory. */
-    fun clearMemory() = cache.evictAll()
+    fun clearMemory() {
+        cache.evictAll()
+        largeCache.evictAll()
+    }
 
     private suspend fun loadOrCreate(fileId: String, mimeType: String): Bitmap? {
         fileStore.readThumb(fileId)?.let { bytes ->

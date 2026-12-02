@@ -34,6 +34,31 @@ data class OwnerListing(
 fun singleDocumentToOpen(listing: OwnerListing, folderKey: String?, archived: Boolean): String? =
     if (folderKey == null && !archived && !listing.grouped && listing.rows.size == 1) listing.rows.single().id else null
 
+/** Cards per row in the folder gallery cycle 2 -> 1 -> 3 -> 2 (1 = big previews). */
+fun nextColumns(columns: Int): Int = when (columns) {
+    2 -> 1
+    1 -> 3
+    else -> 2
+}
+
+/** Longest-side preview size to load for a gallery with [columns] cards per row. */
+fun thumbnailSizeFor(columns: Int): Int = when {
+    columns <= 1 -> 1024
+    columns == 2 -> 512
+    else -> 384
+}
+
+/** Spreading fingers ([zoom] > 1.25) means bigger cards (fewer columns), pinching in (< 0.8) means more. */
+fun columnsAfterPinch(columns: Int, zoom: Float): Int? = when {
+    zoom > 1.25f && columns > 1 -> columns - 1
+    zoom < 0.8f && columns < 3 -> columns + 1
+    else -> null
+}
+
+/** The picked ids after tapping [id]: removes it when picked, otherwise adds it, keeping the two most recent. */
+fun List<String>.toggled(id: String): List<String> =
+    if (id in this) this - id else (this + id).takeLast(2)
+
 /** Folder-route key of the documents that have no folder. */
 const val NO_FOLDER_KEY = "__none"
 

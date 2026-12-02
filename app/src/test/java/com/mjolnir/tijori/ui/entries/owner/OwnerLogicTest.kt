@@ -156,3 +156,31 @@ class OwnerFolderStepTest {
         assertNull(singleDocumentToOpen(folders, null, archived = false)) // folder cards, not a list
     }
 }
+
+class GalleryControlsTest {
+    @Test fun sizeButtonCyclesTwoOneThree() {
+        assertEquals(1, nextColumns(2))
+        assertEquals(3, nextColumns(1))
+        assertEquals(2, nextColumns(3))
+    }
+
+    @Test fun biggerGridsLoadSmallerPreviews() {
+        assertTrue(thumbnailSizeFor(1) > thumbnailSizeFor(2))
+        assertTrue(thumbnailSizeFor(2) > thumbnailSizeFor(3))
+    }
+
+    @Test fun pinchChangesColumnsWithinOneToThree() {
+        assertEquals(1, columnsAfterPinch(2, 1.5f))
+        assertEquals(3, columnsAfterPinch(2, 0.6f))
+        assertNull(columnsAfterPinch(1, 2f))
+        assertNull(columnsAfterPinch(3, 0.5f))
+        assertNull(columnsAfterPinch(2, 1.1f))
+    }
+
+    @Test fun pickingKeepsTheTwoMostRecentAndTapAgainRemoves() {
+        assertEquals(listOf("a"), emptyList<String>().toggled("a"))
+        assertEquals(listOf("a", "b"), listOf("a").toggled("b"))
+        assertEquals(listOf("b", "c"), listOf("a", "b").toggled("c"))
+        assertEquals(listOf("b"), listOf("a", "b").toggled("a"))
+    }
+}

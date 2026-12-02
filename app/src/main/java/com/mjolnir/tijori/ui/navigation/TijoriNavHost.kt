@@ -12,6 +12,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.mjolnir.tijori.ui.auth.AuthScreen
 import com.mjolnir.tijori.ui.entries.category.CategoryScreen
+import com.mjolnir.tijori.ui.entries.compare.CompareScreen
 import com.mjolnir.tijori.ui.entries.detail.EntryDetailScreen
 import com.mjolnir.tijori.ui.entries.editor.EditorPreset
 import com.mjolnir.tijori.ui.entries.editor.EntryEditorScreen
@@ -101,10 +102,18 @@ fun TijoriNavHost(showAuthIntro: Boolean = false) {
                                 backStack.add(EntryDetailRoute(entryId))
                             },
                             onFolderClick = { backStack.add(OwnerRoute(key.categoryId, key.ownerId, it)) },
+                            onCompare = { a, b -> backStack.add(CompareRoute(a, b)) },
                             onAddClick = {
                                 val folderId = key.folderKey?.takeIf { it != NO_FOLDER_KEY }
                                 backStack.add(AddRoute(key.categoryId, key.ownerId, folderId))
                             },
+                        )
+                    }
+                    entry<CompareRoute> { key ->
+                        CompareScreen(
+                            entryIdA = key.entryIdA,
+                            entryIdB = key.entryIdB,
+                            onBack = { backStack.removeLastOrNull() },
                         )
                     }
                     entry<EntryDetailRoute>(metadata = sharedElementTransitions) { key ->

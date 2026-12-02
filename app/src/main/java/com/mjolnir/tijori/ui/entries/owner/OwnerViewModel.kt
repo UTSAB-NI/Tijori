@@ -115,8 +115,8 @@ class OwnerViewModel @AssistedInject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OwnerUiState())
 
     /** Thumbnail of a row's first file, or null (no file, unreadable). Decoded off the main thread, cached. */
-    suspend fun cover(row: EntryRowUi): Bitmap? =
-        row.coverMimeType?.let { thumbnails.loadCover(row.coverFileId, it) }
+    suspend fun cover(row: EntryRowUi, size: Int): Bitmap? =
+        row.coverMimeType?.let { thumbnails.loadCover(row.coverFileId, it, size) }
 
     fun onFolderChange(id: String?) = folderId.update { id }
 
