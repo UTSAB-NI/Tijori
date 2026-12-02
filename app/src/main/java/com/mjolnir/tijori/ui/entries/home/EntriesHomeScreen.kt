@@ -75,7 +75,8 @@ import com.mjolnir.tijori.ui.entries.shared.CompactEntryChip
 import com.mjolnir.tijori.ui.entries.shared.EntryRow
 import com.mjolnir.tijori.ui.entries.shared.EntryRowStyle
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
-import com.mjolnir.tijori.ui.entries.shared.ExpiryBadge
+import com.mjolnir.tijori.ui.entries.shared.ExpiryBadges
+import com.mjolnir.tijori.ui.entries.shared.ExpiryBadges
 import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
 import com.mjolnir.tijori.ui.entries.shared.PersonAvatar
 import com.mjolnir.tijori.ui.entries.shared.categoryColors
@@ -289,6 +290,8 @@ private fun BrowseGrid(
     // Only categories and people that hold documents get a card; the empty ones are managed in Settings.
     val tiles = remember(body.tiles) { body.tiles.filter { it.count > 0 } }
     val people = remember(body.people) { body.people.filter { it.count > 0 } }
+    val expired = remember(body.expiringSoon) { body.expiringSoon.filter { it.expiryTone == ExpiryTone.Expired } }
+    val soon = remember(body.expiringSoon) { body.expiringSoon.filter { it.expiryTone == ExpiryTone.Soon } }
     // Tiles scroll under the gesture bar; the last row clears the FAB, and a trailing spacer
     // (inset read in layout, not composition) clears the gesture bar and the IME.
     LazyVerticalGrid(
@@ -312,9 +315,14 @@ private fun BrowseGrid(
                 Strip(title = "Pinned", rows = body.pinned, keyPrefix = "pinned", onEntryClick = onEntryClick)
             }
         }
-        if (body.expiringSoon.isNotEmpty()) {
+        if (expired.isNotEmpty()) {
+            item(key = "expired-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
+                Strip(title = "Expired", rows = expired, keyPrefix = "expired", onEntryClick = onEntryClick)
+            }
+        }
+        if (soon.isNotEmpty()) {
             item(key = "expiring-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
-                Strip(title = "Expiring soon", rows = body.expiringSoon, keyPrefix = "expiring", onEntryClick = onEntryClick)
+                Strip(title = "Expiring soon", rows = soon, keyPrefix = "expiring", onEntryClick = onEntryClick)
             }
         }
         item(key = "mode-toggle", span = { GridItemSpan(maxLineSpan) }, contentType = "toggle") {
@@ -398,9 +406,7 @@ private fun VaultHero(summary: VaultSummary, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onPrimaryContainer,
             )
-            if (summary.expiring > 0) {
-                ExpiryBadge(text = "${summary.expiring} expiring soon", tone = ExpiryTone.Soon)
-            }
+            ExpiryBadges(expired = summary.expired, soon = summary.expiring)
         }
     }
 }
@@ -485,9 +491,7 @@ private fun CategoryTileCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (tile.expiringCount > 0) {
-                ExpiryBadge(text = "${tile.expiringCount} expiring soon", tone = ExpiryTone.Soon)
-            }
+            ExpiryBadges(expired = tile.expiredCount, soon = tile.expiringCount)
             if (reorder != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     IconButton(onClick = { reorder.onMove(-1) }, enabled = reorder.canEarlier) {
@@ -522,9 +526,7 @@ private fun PersonCard(person: PersonTile, onClick: () -> Unit, modifier: Modifi
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (person.expiringCount > 0) {
-                    ExpiryBadge(text = "${person.expiringCount} expiring soon", tone = ExpiryTone.Soon)
-                }
+                ExpiryBadges(expired = person.expiredCount, soon = person.expiringCount)
             }
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,

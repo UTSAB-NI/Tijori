@@ -42,8 +42,7 @@ import com.mjolnir.tijori.ui.components.IconChip
 import com.mjolnir.tijori.ui.components.StatusMessage
 import com.mjolnir.tijori.ui.components.TijoriTopBar
 import com.mjolnir.tijori.ui.components.VaultCard
-import com.mjolnir.tijori.ui.entries.shared.ExpiryBadge
-import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
+import com.mjolnir.tijori.ui.entries.shared.ExpiryBadges
 import com.mjolnir.tijori.ui.entries.shared.categoryColors
 import com.mjolnir.tijori.ui.entries.shared.categoryIcon
 import com.mjolnir.tijori.ui.entries.shared.fabClearance
@@ -176,9 +175,7 @@ private fun CategoryRow(group: PersonCategoryGroup, onClick: () -> Unit, modifie
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (group.expiringCount > 0) {
-                    ExpiryBadge(text = "${group.expiringCount} expiring soon", tone = ExpiryTone.Soon)
-                }
+                ExpiryBadges(expired = group.expiredCount, soon = group.expiringCount)
             }
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,

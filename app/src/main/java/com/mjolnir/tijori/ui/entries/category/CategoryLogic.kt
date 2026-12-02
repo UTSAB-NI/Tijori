@@ -4,7 +4,8 @@ import androidx.compose.runtime.Immutable
 import com.mjolnir.tijori.domain.model.EntrySummary
 import com.mjolnir.tijori.domain.model.Person
 import com.mjolnir.tijori.ui.entries.shared.countLabel
-import com.mjolnir.tijori.ui.entries.shared.isExpiringOrExpired
+import com.mjolnir.tijori.ui.entries.shared.isExpired
+import com.mjolnir.tijori.ui.entries.shared.isExpiringSoon
 import java.time.LocalDate
 
 /** One owner row on the category screen. */
@@ -15,6 +16,7 @@ data class OwnerGroup(
     /** Active (non-archived) entries. */
     val count: Int,
     val expiringCount: Int,
+    val expiredCount: Int = 0,
     val archivedCount: Int = 0,
 ) {
     /** "3 documents" plus " · 2 archived" when there are archived ones. */
@@ -42,7 +44,8 @@ fun ownerGroups(
                 ownerId = ownerId,
                 name = own.first().ownerName,
                 count = active.size,
-                expiringCount = active.count { isExpiringOrExpired(today, it.entry.expiryDate) },
+                expiringCount = active.count { isExpiringSoon(today, it.entry.expiryDate) },
+                expiredCount = active.count { isExpired(today, it.entry.expiryDate) },
                 archivedCount = own.size - active.size,
             )
         }

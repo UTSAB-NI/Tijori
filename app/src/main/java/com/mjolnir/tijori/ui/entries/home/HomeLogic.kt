@@ -5,11 +5,12 @@ import com.mjolnir.tijori.domain.model.Category
 import com.mjolnir.tijori.domain.model.EntrySummary
 import com.mjolnir.tijori.domain.model.Person
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
-import com.mjolnir.tijori.ui.entries.shared.isExpiringOrExpired
+import com.mjolnir.tijori.ui.entries.shared.isExpired
+import com.mjolnir.tijori.ui.entries.shared.isExpiringSoon
 import com.mjolnir.tijori.ui.entries.shared.toRowUi
 import java.time.LocalDate
 
-/** One category tile on Home. [expiringCount] counts entries that are expired or expire within 30 days. */
+/** One category tile on Home. [expiringCount] counts entries expiring within 30 days, [expiredCount] those already past. */
 @Immutable
 data class CategoryTile(
     val id: String,
@@ -18,6 +19,7 @@ data class CategoryTile(
     val colorKey: String,
     val count: Int,
     val expiringCount: Int,
+    val expiredCount: Int = 0,
 )
 
 /**
@@ -38,7 +40,8 @@ fun categoryTiles(
             iconKey = c.iconKey,
             colorKey = c.colorKey,
             count = own.size,
-            expiringCount = own.count { isExpiringOrExpired(today, it.entry.expiryDate) },
+            expiringCount = own.count { isExpiringSoon(today, it.entry.expiryDate) },
+            expiredCount = own.count { isExpired(today, it.entry.expiryDate) },
         )
     }
 }
@@ -54,6 +57,7 @@ data class PersonTile(
     val name: String,
     val count: Int,
     val expiringCount: Int,
+    val expiredCount: Int = 0,
 )
 
 /** Every person in [people] order (Me first by sort order), including people without documents. */
@@ -65,20 +69,22 @@ fun personTiles(people: List<Person>, entries: List<EntrySummary>, today: LocalD
             id = p.id,
             name = p.name,
             count = own.size,
-            expiringCount = own.count { isExpiringOrExpired(today, it.entry.expiryDate) },
+            expiringCount = own.count { isExpiringSoon(today, it.entry.expiryDate) },
+            expiredCount = own.count { isExpired(today, it.entry.expiryDate) },
         )
     }
 }
 
-/** The hero card numbers: documents in visible categories, people, and entries expired or expiring soon. */
+/** The hero card numbers: documents in visible categories, people, entries expiring soon and already expired. */
 @Immutable
-data class VaultSummary(val documents: Int, val people: Int, val expiring: Int)
+data class VaultSummary(val documents: Int, val people: Int, val expiring: Int, val expired: Int = 0)
 
 fun vaultSummary(tiles: List<CategoryTile>, people: List<PersonTile>): VaultSummary =
     VaultSummary(
         documents = tiles.sumOf { it.count },
         people = people.size,
         expiring = tiles.sumOf { it.expiringCount },
+        expired = tiles.sumOf { it.expiredCount },
     )
 
 /** "Good morning" / "Good afternoon" / "Good evening" for a 0..23 [hour]. */

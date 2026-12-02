@@ -4,7 +4,8 @@ import androidx.compose.runtime.Immutable
 import com.mjolnir.tijori.domain.model.Category
 import com.mjolnir.tijori.domain.model.EntrySummary
 import com.mjolnir.tijori.ui.entries.shared.countLabel
-import com.mjolnir.tijori.ui.entries.shared.isExpiringOrExpired
+import com.mjolnir.tijori.ui.entries.shared.isExpired
+import com.mjolnir.tijori.ui.entries.shared.isExpiringSoon
 import java.time.LocalDate
 
 /** One category row on a person's screen. Counts use active entries; archived ones are counted apart. */
@@ -16,6 +17,7 @@ data class PersonCategoryGroup(
     val colorKey: String,
     val count: Int,
     val expiringCount: Int,
+    val expiredCount: Int = 0,
     val archivedCount: Int = 0,
 ) {
     /** "3 documents" plus " · 2 archived" when there are archived ones. */
@@ -43,7 +45,8 @@ fun personCategoryGroups(
             iconKey = c.iconKey,
             colorKey = c.colorKey,
             count = active.size,
-            expiringCount = active.count { isExpiringOrExpired(today, it.entry.expiryDate) },
+            expiringCount = active.count { isExpiringSoon(today, it.entry.expiryDate) },
+                expiredCount = active.count { isExpired(today, it.entry.expiryDate) },
             archivedCount = own.size - active.size,
         )
     }

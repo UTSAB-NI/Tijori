@@ -44,8 +44,7 @@ import com.mjolnir.tijori.ui.components.BackNavigationIcon
 import com.mjolnir.tijori.ui.components.StatusMessage
 import com.mjolnir.tijori.ui.components.TijoriTopBar
 import com.mjolnir.tijori.ui.components.VaultCard
-import com.mjolnir.tijori.ui.entries.shared.ExpiryBadge
-import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
+import com.mjolnir.tijori.ui.entries.shared.ExpiryBadges
 import com.mjolnir.tijori.ui.entries.shared.PersonAvatar
 import com.mjolnir.tijori.ui.entries.shared.categoryIcon
 import com.mjolnir.tijori.ui.entries.shared.fabClearance
@@ -207,9 +206,7 @@ private fun OwnerRow(group: OwnerGroup, onClick: () -> Unit, modifier: Modifier 
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (group.expiringCount > 0) {
-                ExpiryBadge(text = "${group.expiringCount} expiring soon", tone = ExpiryTone.Soon)
-            }
+            ExpiryBadges(expired = group.expiredCount, soon = group.expiringCount)
         }
     }
 }

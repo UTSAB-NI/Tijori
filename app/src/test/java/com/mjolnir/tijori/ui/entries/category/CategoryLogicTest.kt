@@ -72,7 +72,8 @@ class CategoryLogicTest {
             summary("3", ownerId = "dad", expiry = TODAY.plusDays(10)),
         )
         val groups = ownerGroups(entries, "c1", people, TODAY).associateBy { it.ownerId }
-        assertEquals(1, groups.getValue("me").expiringCount)
+        assertEquals(0, groups.getValue("me").expiringCount)
+        assertEquals(1, groups.getValue("me").expiredCount)
         assertEquals(1, groups.getValue("dad").expiringCount)
     }
 

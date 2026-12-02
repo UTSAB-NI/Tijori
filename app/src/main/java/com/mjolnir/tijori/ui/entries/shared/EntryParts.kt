@@ -164,3 +164,18 @@ fun CompactEntryChip(row: EntryRowUi, onClick: () -> Unit, modifier: Modifier = 
         }
     }
 }
+
+/** "N expired" and/or "N expiring soon" badges for a card; emits nothing when both are zero. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ExpiryBadges(expired: Int, soon: Int, modifier: Modifier = Modifier) {
+    if (expired == 0 && soon == 0) return
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.xs),
+    ) {
+        if (expired > 0) ExpiryBadge(text = "$expired expired", tone = ExpiryTone.Expired)
+        if (soon > 0) ExpiryBadge(text = "$soon expiring soon", tone = ExpiryTone.Soon)
+    }
+}

@@ -46,7 +46,9 @@ class PersonLogicTest {
             summary("2", categoryId = "a", ownerId = "me", expiry = TODAY.minusDays(1), archived = true),
             summary("3", categoryId = "a", ownerId = "me"),
         )
-        assertEquals(1, personCategoryGroups(entries, "me", categories, TODAY).single().expiringCount)
+        val g = personCategoryGroups(entries, "me", categories, TODAY).single()
+        assertEquals(1, g.expiringCount)
+        assertEquals(0, g.expiredCount)
     }
 
     @Test

@@ -34,3 +34,9 @@ fun expiryTone(today: LocalDate, expiry: LocalDate?): ExpiryTone {
 
 /** True when [expiry] is already past or within [EXPIRY_SOON_DAYS] days (the "expiring soon" rule). */
 fun isExpiringOrExpired(today: LocalDate, expiry: LocalDate?): Boolean = expiryTone(today, expiry) != ExpiryTone.None
+
+/** True when [expiry] is already past. */
+fun isExpired(today: LocalDate, expiry: LocalDate?): Boolean = expiryTone(today, expiry) == ExpiryTone.Expired
+
+/** True when [expiry] is today or within [EXPIRY_SOON_DAYS] days ahead (not yet past). */
+fun isExpiringSoon(today: LocalDate, expiry: LocalDate?): Boolean = expiryTone(today, expiry) == ExpiryTone.Soon

@@ -40,7 +40,7 @@ class HomeLogicTest {
     }
 
     @Test
-    fun expiringCountIncludesExpiredAndWithin30DaysOnly() {
+    fun expiredAndExpiringSoonAreCountedApart() {
         val entries = listOf(
             summary("expired", categoryId = "a", expiry = TODAY.minusDays(3)),
             summary("today", categoryId = "a", expiry = TODAY),
@@ -50,7 +50,8 @@ class HomeLogicTest {
         )
         val tile = categoryTiles(categories, entries, TODAY).first { it.id == "a" }
         assertEquals(5, tile.count)
-        assertEquals(3, tile.expiringCount)
+        assertEquals(2, tile.expiringCount) // today and day 30
+        assertEquals(1, tile.expiredCount)
     }
 
     @Test
@@ -130,7 +131,7 @@ class HomePeopleLogicTest {
     fun summaryTotalsTilesAndPeople() {
         val tiles = categoryTiles(listOf(cat("a"), cat("c")), listOf(summary("1", categoryId = "a", expiry = TODAY), summary("2", categoryId = "c")), TODAY)
         val s = vaultSummary(tiles, personTiles(people, emptyList(), TODAY))
-        assertEquals(VaultSummary(documents = 2, people = 2, expiring = 1), s)
+        assertEquals(VaultSummary(documents = 2, people = 2, expiring = 1, expired = 0), s)
     }
 
     @Test
