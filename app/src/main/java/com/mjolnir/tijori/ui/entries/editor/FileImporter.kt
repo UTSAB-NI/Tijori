@@ -77,6 +77,26 @@ class FileImporter @Inject constructor(
         return ImportOutcome.Added(EditorFile(fileId, null, mime, stored.plainSizeBytes, isNew = true))
     }
 
+    /** Stores edited image [bytes] as a new vault file (fresh id), e.g. a rotated or cropped page. */
+    suspend fun importBytes(bytes: ByteArray, mimeType: String): ImportOutcome {
+        val fileId = UUID.randomUUID().toString()
+        return try {
+            withContext(Dispatchers.IO) {
+                val stored = fileStore.encrypt(fileId, bytes.inputStream(), EntryLimits.MAX_FILE_BYTES)
+                ImportOutcome.Added(EditorFile(fileId, null, mimeType, stored.plainSizeBytes, isNew = true))
+            }
+        } catch (e: Exception) {
+            withContext(NonCancellable) { fileStore.delete(fileId) }
+            if (e is CancellationException) throw e
+            ImportOutcome.Failed
+        }
+    }
+
+    /** The decoded image of a stored file for editing (EXIF applied, longest side at most [maxSide]). */
+    suspend fun loadForEdit(fileId: String, maxSide: Int): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        runCatching { com.mjolnir.tijori.util.decodeBitmapWithExif(fileStore.readAll(fileId), maxSide) }.getOrNull()
+    }
+
     /** Removes staged vault files (encrypted copy and thumbnail). */
     suspend fun discard(fileIds: Collection<String>) {
         withContext(NonCancellable) { fileIds.forEach { fileStore.delete(it) } }

@@ -143,6 +143,8 @@ fun EntryEditorScreen(
     }
     val onScan = remember(scanner) { scanner::launch }
     val loadThumbnail = remember(viewModel) { viewModel::loadThumbnail }
+    val loadForEdit = remember(viewModel) { viewModel::loadForEdit }
+    val onPageEdited = remember(viewModel) { viewModel::onPageEdited }
     val onSave = remember(viewModel) { { viewModel.save() } }
 
     var createKind by rememberSaveable { mutableStateOf<CreateKind?>(null) }
@@ -221,6 +223,8 @@ fun EntryEditorScreen(
                 onMoveFile = viewModel::onMoveFile,
                 onRemoveFile = viewModel::onRemoveFile,
                 loadThumbnail = loadThumbnail,
+                loadForEdit = loadForEdit,
+                onPageEdited = onPageEdited,
                 modifier = contentModifier,
             )
         }
@@ -271,6 +275,8 @@ private fun EditorContent(
     onUseAutomaticName: () -> Unit,
     onSavePrefix: (PrefixKind, String) -> Unit,
     loadThumbnail: suspend (String, String) -> android.graphics.Bitmap?,
+    loadForEdit: suspend (String) -> android.graphics.Bitmap?,
+    onPageEdited: (Int, android.graphics.Bitmap) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = TijoriTheme.spacing
@@ -310,6 +316,8 @@ private fun EditorContent(
             onMoveFile = onMoveFile,
             onRemoveFile = onRemoveFile,
             loadThumbnail = loadThumbnail,
+            loadForEdit = loadForEdit,
+            onPageEdited = onPageEdited,
         )
 
         SectionLabel("Where it goes")

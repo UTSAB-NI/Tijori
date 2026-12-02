@@ -54,6 +54,8 @@ import kotlinx.coroutines.withContext
 
 /** What the inline "create new..." dialog creates. */
 private const val AMOUNT_INPUT_MAX = 16
+private const val EDIT_MAX_SIDE = 2400
+private const val EDIT_JPEG_QUALITY = 92
 
 enum class CreateKind { Person, Category, Folder }
 
@@ -243,6 +245,44 @@ class EntryEditorViewModel @AssistedInject constructor(
     fun onMoveFile(index: Int, delta: Int) {
         if (saveInFlight) return
         _state.update { it.copy(files = moveFile(it.files, index, delta)) }
+    }
+
+    /** The image behind a file card, decoded for the page editor; null for PDFs or unreadable files. */
+    suspend fun loadForEdit(fileId: String): Bitmap? = importer.loadForEdit(fileId, EDIT_MAX_SIDE)
+
+    /**
+     * Replaces the file at [index] with the edited [bitmap] (re-encoded as JPEG): the new file keeps the label and
+     * position, the old one is dropped like a removed file. Ignored while a save is running.
+     */
+    fun onPageEdited(index: Int, bitmap: Bitmap) {
+        if (saveInFlight) return
+        val old = _state.value.files.getOrNull(index) ?: return
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.Default) {
+                java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, EDIT_JPEG_QUALITY, it) }.toByteArray()
+            }
+            when (val outcome = importer.importBytes(bytes, "image/jpeg")) {
+                is ImportOutcome.Added -> {
+                    val current = _state.value.files.indexOfFirst { it.fileId == old.fileId }
+                    if (current < 0 || saveInFlight) {
+                        importer.discard(listOf(outcome.file.fileId))
+                        return@launch
+                    }
+                    staged.add(outcome.file.fileId)
+                    _state.update { s ->
+                        s.copy(files = s.files.mapIndexed { i, f -> if (i == current) outcome.file.copy(label = f.label) else f })
+                    }
+                    if (old.isNew) {
+                        staged.remove(old.fileId)
+                        importer.discard(listOf(old.fileId))
+                    } else {
+                        removedExisting.add(old.fileId)
+                    }
+                }
+                is ImportOutcome.Rejected -> _state.update { it.copy(message = rejectionMessage(outcome.reason)) }
+                ImportOutcome.Failed -> _state.update { it.copy(message = "Could not save the edited page") }
+            }
+        }
     }
 
     fun onRemoveFile(index: Int) {

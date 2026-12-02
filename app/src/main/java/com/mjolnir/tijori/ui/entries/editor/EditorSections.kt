@@ -84,9 +84,12 @@ internal fun FilesSection(
     onMoveFile: (Int, Int) -> Unit,
     onRemoveFile: (Int) -> Unit,
     loadThumbnail: suspend (String, String) -> android.graphics.Bitmap?,
+    loadForEdit: suspend (String) -> android.graphics.Bitmap?,
+    onPageEdited: (Int, android.graphics.Bitmap) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = TijoriTheme.spacing
+    var editingIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     val busy = state.isImporting || state.isSaving
     var labelIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing.md)) {
@@ -133,6 +136,7 @@ internal fun FilesSection(
                         isLast = index == state.files.lastIndex,
                         enabled = !state.isSaving,
                         onEditLabel = { labelIndex = index },
+                        onEditPage = { editingIndex = index },
                         onMove = onMoveFile,
                         onRemove = onRemoveFile,
                         loadThumbnail = loadThumbnail,
@@ -147,6 +151,25 @@ internal fun FilesSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+    editingIndex?.let { index ->
+        val file = state.files.getOrNull(index)
+        if (file == null) {
+            editingIndex = null
+        } else {
+            val source by produceState<android.graphics.Bitmap?>(null, file.fileId) { value = loadForEdit(file.fileId) }
+            source?.let { bmp ->
+                PageEditorDialog(
+                    source = bmp,
+                    onApply = { edited ->
+                        // An unchanged page keeps its file; only a real edit replaces it.
+                        if (edited !== bmp) onPageEdited(index, edited)
+                        editingIndex = null
+                    },
+                    onDismiss = { editingIndex = null },
+                )
+            }
+        }
     }
     labelIndex?.let { index ->
         state.files.getOrNull(index)?.let { file ->
@@ -200,6 +223,7 @@ private fun FileCard(
     isLast: Boolean,
     enabled: Boolean,
     onEditLabel: () -> Unit,
+    onEditPage: () -> Unit,
     onMove: (Int, Int) -> Unit,
     onRemove: (Int) -> Unit,
     loadThumbnail: suspend (String, String) -> android.graphics.Bitmap?,
@@ -239,6 +263,17 @@ private fun FileCard(
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
                 )
+            }
+            if (file.mimeType.startsWith("image/")) {
+                Surface(
+                    color = scheme.surface.copy(alpha = 0.85f),
+                    shape = CircleShape,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(spacing.xs).size(32.dp),
+                ) {
+                    IconButton(onClick = onEditPage, enabled = enabled, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Rotate or crop page ${index + 1}", modifier = Modifier.size(18.dp))
+                    }
+                }
             }
             Surface(
                 color = scheme.surface.copy(alpha = 0.85f),
