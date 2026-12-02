@@ -9,19 +9,26 @@ import java.util.Locale
 /** Generated document names ("Servicing invoice 2027-07-02") and bill amounts. */
 object DocumentNames {
 
+    private const val DATE_TOKEN = "{date}"
+
     /** The prefix that applies: the folder's when set, else the category's. Blank when neither has one. */
     fun effectivePrefix(folderPrefix: String?, categoryPrefix: String?): String =
         folderPrefix?.trim().orEmpty().ifEmpty { categoryPrefix?.trim().orEmpty() }
 
     /**
-     * "<prefix> <yyyy-MM-dd>", or "" when [prefix] is blank. A name already in [existing] (case-insensitive)
+     * "<prefix> <yyyy-MM-dd>" (or the prefix with its "{date}" replaced), or "" when [prefix] is blank. A name already in [existing] (case-insensitive)
      * gets " (2)", " (3)", ... so two bills of the same day stay distinguishable.
      */
     fun generate(prefix: String, date: LocalDate, existing: Collection<String>): String {
         val base = prefix.trim()
         if (base.isEmpty()) return ""
         val taken = existing.mapTo(HashSet()) { it.trim().lowercase() }
-        val first = "$base $date"
+        // "{date}" says where the date goes; without it the date is appended.
+        val first = if (base.contains(DATE_TOKEN, ignoreCase = true)) {
+            base.replace(DATE_TOKEN, date.toString(), ignoreCase = true)
+        } else {
+            "$base $date"
+        }
         if (first.lowercase() !in taken) return first
         var n = 2
         while ("$first ($n)".lowercase() in taken) n++

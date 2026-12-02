@@ -297,7 +297,7 @@ private fun CategoryEditDialog(
                     label = { Text("Name prefix (optional)") },
                     singleLine = true,
                     // One short line: a wrapping hint changes the dialog height on every keystroke.
-                    supportingText = { Text("Added before the date, e.g. Servicing invoice") },
+                    supportingText = { Text("Date is added; or put {date} where it goes") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Icon", style = MaterialTheme.typography.labelLarge)

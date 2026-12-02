@@ -241,7 +241,7 @@ private fun FolderDialog(
                     onValueChange = { prefix = it.take(NAME_PREFIX_MAX) },
                     label = { Text("Name prefix (optional)") },
                     singleLine = true,
-                    supportingText = { Text("Replaces the category's prefix here") },
+                    supportingText = { Text("Replaces the category's; {date} sets the date spot") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(

@@ -60,4 +60,10 @@ class DocumentNamesTest {
         assertEquals("$1,234.50", DocumentNames.format(123_450, Locale.US))
         assertEquals("$1,234", DocumentNames.format(123_400, Locale.US))
     }
+
+    @Test fun dateTokenPlacesTheDate() {
+        assertEquals("Food 2027-07-02 lunch", DocumentNames.generate("Food {date} lunch", day, emptySet()))
+        assertEquals("2027-07-02 Food", DocumentNames.generate("{DATE} Food", day, emptySet()))
+        assertEquals("Food 2027-07-02 (2)", DocumentNames.generate("Food {date}", day, setOf("food 2027-07-02")))
+    }
 }
