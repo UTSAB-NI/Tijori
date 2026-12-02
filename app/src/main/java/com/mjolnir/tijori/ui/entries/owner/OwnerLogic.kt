@@ -47,6 +47,9 @@ data class FolderGroup(
     val expiredCount: Int,
     /** Sum of the documents' amounts, formatted; null when none has an amount. */
     val totalLabel: String? = null,
+    /** The folder's icon and colour keys (blank = default look); filled in by the view model. */
+    val iconKey: String = "",
+    val colorKey: String = "",
 )
 
 /** Folder cards for [entries] (active ones): named folders by name, then "No folder" when there are loose documents. */

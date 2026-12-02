@@ -1,5 +1,8 @@
 package com.mjolnir.tijori.ui.entries.owner
 
+import com.mjolnir.tijori.ui.entries.shared.folderIcon
+import com.mjolnir.tijori.ui.entries.shared.categoryColors
+import com.mjolnir.tijori.ui.entries.shared.DEFAULT_FOLDER_COLOR_KEY
 import com.mjolnir.tijori.ui.entries.shared.ExpiryBadge
 import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
 import androidx.compose.ui.layout.ContentScale
@@ -370,7 +373,8 @@ private fun FolderCard(group: FolderGroup, onClick: () -> Unit, modifier: Modifi
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            IconChip(FolderIcon, container = scheme.primaryContainer, content = scheme.primary)
+            val look = categoryColors(group.colorKey.ifEmpty { DEFAULT_FOLDER_COLOR_KEY })
+            IconChip(folderIcon(group.iconKey), container = look.container, content = look.content)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

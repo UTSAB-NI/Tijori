@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.mjolnir.tijori.domain.model.EntryFilter
 import com.mjolnir.tijori.domain.repository.CategoryRepository
 import com.mjolnir.tijori.domain.repository.EntryRepository
+import com.mjolnir.tijori.domain.repository.FolderRepository
 import com.mjolnir.tijori.domain.repository.PersonRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -42,6 +43,8 @@ data class OwnerUiState(
     val categoryName: String? = null,
     /** Name of the folder this screen is scoped to, or null when it is not folder-scoped. */
     val folderName: String? = null,
+    val folderIconKey: String = "",
+    val folderColorKey: String = "",
     val archived: Boolean = false,
     val listing: OwnerListing = OwnerListing(emptyList(), null, emptyList()),
 )
@@ -53,6 +56,7 @@ class OwnerViewModel @AssistedInject constructor(
     entries: EntryRepository,
     categoryRepository: CategoryRepository,
     personRepository: PersonRepository,
+    folderRepository: FolderRepository,
     private val thumbnails: EntryThumbnailLoader,
 ) : ViewModel() {
 
@@ -78,7 +82,8 @@ class OwnerViewModel @AssistedInject constructor(
         folderId,
         categoryRepository.observeAll(),
         personRepository.observeAll(),
-    ) { (archived, summaries), folder, categories, people ->
+        folderRepository.observeAll(),
+    ) { (archived, summaries), folder, categories, people, folders ->
         OwnerUiState(
             loaded = true,
             ownerName = people.firstOrNull { it.id == target.ownerId }?.name,
@@ -88,13 +93,22 @@ class OwnerViewModel @AssistedInject constructor(
                 if (key == NO_FOLDER_KEY) "No folder"
                 else summaries.firstOrNull { it.entry.folderId == key }?.folderName ?: "Folder"
             },
+            folderIconKey = folders.firstOrNull { it.id == target.folderKey }?.iconKey.orEmpty(),
+            folderColorKey = folders.firstOrNull { it.id == target.folderKey }?.colorKey.orEmpty(),
             listing = ownerView(
                 entries = summaries,
                 selectedFolderId = folder,
                 today = LocalDate.now(),
                 folderKey = target.folderKey,
                 archived = archived,
-            ),
+            ).let { v ->
+                v.copy(
+                    folderGroups = v.folderGroups.map { g ->
+                        val f = folders.firstOrNull { it.id == g.key }
+                        g.copy(iconKey = f?.iconKey.orEmpty(), colorKey = f?.colorKey.orEmpty())
+                    },
+                )
+            },
         )
     }.distinctUntilChanged()
         .flowOn(Dispatchers.Default)

@@ -32,7 +32,13 @@ class FolderRepositoryImpl @Inject constructor(
     override fun observeAll(): Flow<List<Folder>> =
         folderDao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
-    override suspend fun create(name: String, namePrefix: String, reminderDay: Int?): Folder? = db.withTransaction {
+    override suspend fun create(
+        name: String,
+        namePrefix: String,
+        reminderDay: Int?,
+        iconKey: String,
+        colorKey: String,
+    ): Folder? = db.withTransaction {
         val check = NameRules.validate(name, folderDao.getAll().map { it.name })
         if (check !is NameCheck.Valid) return@withTransaction null
         val entity = FolderEntity(
@@ -41,6 +47,8 @@ class FolderRepositoryImpl @Inject constructor(
             createdAt = System.currentTimeMillis(),
             namePrefix = namePrefix.trim().take(NAME_PREFIX_MAX),
             reminderDay = reminderDay?.takeIf { it in 1..31 },
+            iconKey = iconKey,
+            colorKey = colorKey,
             lastReminderMonth = FolderReminderPolicy.markOnSave(LocalDate.now(), reminderDay?.takeIf { it in 1..31 }),
         )
         folderDao.insert(entity)
@@ -64,13 +72,20 @@ class FolderRepositoryImpl @Inject constructor(
         true
     }
 
-    override suspend fun update(id: String, name: String, namePrefix: String, reminderDay: Int?) {
+    override suspend fun update(
+        id: String,
+        name: String,
+        namePrefix: String,
+        reminderDay: Int?,
+        iconKey: String,
+        colorKey: String,
+    ) {
         db.withTransaction {
             val current = folderDao.getById(id) ?: return@withTransaction
             val check = NameRules.validate(name, folderDao.getAll().map { it.name }, ignoring = current.name)
             if (check !is NameCheck.Valid) return@withTransaction
             val day = reminderDay?.takeIf { it in 1..31 }
-            folderDao.update(id, check.name, namePrefix.trim().take(NAME_PREFIX_MAX), day)
+            folderDao.update(id, check.name, namePrefix.trim().take(NAME_PREFIX_MAX), day, iconKey, colorKey)
             if (day != null && day != current.reminderDay) {
                 FolderReminderPolicy.markOnSave(LocalDate.now(), day)?.let { folderDao.setLastReminderMonth(id, it) }
             }

@@ -23,11 +23,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.mjolnir.tijori.ui.components.FolderIcon
 
 /** Icon keys offered when editing a category, in display order. Keys are stored in the database. */
 val CategoryIconKeys: List<String> = listOf(
     "person", "home", "lock", "info", "star", "favorite", "place", "date_range",
-    "email", "phone", "notifications", "warning", "check", "build", "shopping_cart", "face",
+    "email", "phone", "notifications", "warning", "check", "build", "shopping_cart", "face", "folder",
 )
 
 const val DEFAULT_CATEGORY_ICON_KEY = "info"
@@ -50,8 +51,15 @@ fun categoryIcon(key: String): ImageVector = when (key) {
     "build" -> Icons.Filled.Build
     "shopping_cart" -> Icons.Filled.ShoppingCart
     "face" -> Icons.Filled.Face
+    "folder" -> FolderIcon
     else -> Icons.Filled.Info
 }
+
+/** A folder's icon: its own key, or the plain folder glyph when none is set. */
+fun folderIcon(key: String): ImageVector = if (key.isBlank()) FolderIcon else categoryIcon(key)
+
+/** Colour key of a folder without a chosen colour. */
+const val DEFAULT_FOLDER_COLOR_KEY = "primary_container"
 
 /** A category colour as a background and the content colour that stays legible on it. */
 @Immutable

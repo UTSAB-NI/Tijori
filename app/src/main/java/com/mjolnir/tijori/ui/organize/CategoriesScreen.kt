@@ -370,7 +370,7 @@ private fun CategoryEditDialog(
 
 /** A selectable circular cell in the icon and colour grids. */
 @Composable
-private fun PickerCell(
+internal fun PickerCell(
     selected: Boolean,
     description: String,
     onClick: () -> Unit,

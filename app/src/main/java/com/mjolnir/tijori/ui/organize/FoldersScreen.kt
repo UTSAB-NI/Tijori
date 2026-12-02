@@ -1,5 +1,18 @@
 package com.mjolnir.tijori.ui.organize
 
+import androidx.compose.foundation.layout.size
+import com.mjolnir.tijori.ui.entries.shared.folderIcon
+import com.mjolnir.tijori.ui.entries.shared.categoryColors
+import com.mjolnir.tijori.ui.entries.shared.DEFAULT_FOLDER_COLOR_KEY
+import com.mjolnir.tijori.ui.entries.shared.CategoryColorKeys
+import com.mjolnir.tijori.ui.entries.shared.CategoryIconKeys
+import com.mjolnir.tijori.ui.components.IconChip
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.mjolnir.tijori.domain.rules.NameCheck
@@ -122,8 +135,8 @@ fun FoldersScreen(
             title = if (editing == null) "New folder" else "Edit folder",
             initial = editing,
             validate = { raw -> validateFolderName(raw, state.rows.map { it.folder }, editing?.name) },
-            onSave = { name, prefix, day ->
-                viewModel.save(editing?.id, name, prefix, day)
+            onSave = { name, prefix, day, iconKey, colorKey ->
+                viewModel.save(editing?.id, name, prefix, day, iconKey, colorKey)
                 editingId = null
             },
             onDismiss = { editingId = null },
@@ -169,11 +182,8 @@ private fun FolderListRow(
             Text("${row.entryCount} ${entriesWord(row.entryCount)}$reminder")
         },
         leadingContent = {
-            Icon(
-                Icons.Filled.Place,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val colors = categoryColors(row.folder.colorKey.ifEmpty { DEFAULT_FOLDER_COLOR_KEY })
+            IconChip(folderIcon(row.folder.iconKey), colors.container, colors.content, size = 40.dp)
         },
         trailingContent = {
             Box {
@@ -202,17 +212,20 @@ private fun FolderListRow(
 }
 
 /** Create/edit dialog of a folder: name, optional name prefix for generated document names, optional monthly reminder. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FolderDialog(
     title: String,
     initial: Folder?,
     validate: (String) -> NameCheck,
-    onSave: (name: String, prefix: String, reminderDay: Int?) -> Unit,
+    onSave: (name: String, prefix: String, reminderDay: Int?, iconKey: String, colorKey: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
     var prefix by rememberSaveable { mutableStateOf(initial?.namePrefix.orEmpty()) }
     var dayText by rememberSaveable { mutableStateOf(initial?.reminderDay?.toString().orEmpty()) }
+    var iconKey by rememberSaveable { mutableStateOf(initial?.iconKey.orEmpty()) }
+    var colorKey by rememberSaveable { mutableStateOf(initial?.colorKey.orEmpty()) }
     var touched by rememberSaveable { mutableStateOf(false) }
     val check = validate(name)
     val day = dayText.toIntOrNull()
@@ -236,6 +249,30 @@ private fun FolderDialog(
                     supportingText = { Text(error ?: " ") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Text("Icon", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.sm),
+                ) {
+                    listOf("") .plus(CategoryIconKeys.filter { it != "folder" }).forEach { key ->
+                        PickerCell(selected = key == iconKey, description = key.ifEmpty { "folder" }.replace('_', ' '), onClick = { iconKey = key }) {
+                            Icon(folderIcon(key), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+                Text("Colour", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(TijoriTheme.spacing.sm),
+                ) {
+                    CategoryColorKeys.forEach { key ->
+                        val colors = categoryColors(key)
+                        val selectedKey = colorKey.ifEmpty { DEFAULT_FOLDER_COLOR_KEY }
+                        PickerCell(selected = key == selectedKey, description = key.replace('_', ' '), onClick = { colorKey = key }) {
+                            Box(Modifier.size(TijoriTheme.spacing.xl).clip(CircleShape).background(colors.container))
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = prefix,
                     onValueChange = { prefix = it.take(NAME_PREFIX_MAX) },
@@ -262,7 +299,7 @@ private fun FolderDialog(
             TextButton(
                 onClick = {
                     touched = true
-                    if (check is NameCheck.Valid && dayValid) onSave(check.name, prefix.trim(), day)
+                    if (check is NameCheck.Valid && dayValid) onSave(check.name, prefix.trim(), day, iconKey, colorKey)
                 },
                 enabled = check is NameCheck.Valid && dayValid,
             ) { Text("Save") }

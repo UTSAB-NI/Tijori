@@ -201,7 +201,7 @@ class EntryEditorViewModel @AssistedInject constructor(
             try {
                 when (kind) {
                     PrefixKind.Folder -> folders.value.firstOrNull { it.id == s.folderId }?.let {
-                        folderRepository.update(it.id, it.name, prefix, it.reminderDay)
+                        folderRepository.update(it.id, it.name, prefix, it.reminderDay, it.iconKey, it.colorKey)
                     }
                     PrefixKind.Category -> categories.value.firstOrNull { it.id == s.categoryId }?.let {
                         categoryRepository.update(

@@ -20,8 +20,11 @@ interface FolderDao {
     @Insert
     suspend fun insert(folder: FolderEntity)
 
-    @Query("UPDATE folders SET name = :name, namePrefix = :namePrefix, reminderDay = :reminderDay WHERE id = :id")
-    suspend fun update(id: String, name: String, namePrefix: String, reminderDay: Int?)
+    @Query(
+        "UPDATE folders SET name = :name, namePrefix = :namePrefix, reminderDay = :reminderDay, " +
+            "iconKey = :iconKey, colorKey = :colorKey WHERE id = :id",
+    )
+    suspend fun update(id: String, name: String, namePrefix: String, reminderDay: Int?, iconKey: String, colorKey: String)
 
     @Query("UPDATE folders SET lastReminderMonth = :month WHERE id = :id")
     suspend fun setLastReminderMonth(id: String, month: Int)
