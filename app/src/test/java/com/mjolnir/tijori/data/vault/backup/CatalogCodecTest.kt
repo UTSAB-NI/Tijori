@@ -51,7 +51,7 @@ class CatalogCodecTest {
     @Test
     fun fieldsValuesAmountAndFolderLookRoundTrip() {
         val withFields = snapshot.copy(
-            folders = listOf(Folder("f1", "Scooter", "Service {date}", 5, "star", "primary_container")),
+            folders = listOf(Folder("f1", "Scooter", "Service {date}", 5, "star", "primary_container"), Folder("f2", "Maison")),
             categoryFields = listOf(
                 com.mjolnir.tijori.domain.model.CategoryField("fld1", "custom", "Licence number", com.mjolnir.tijori.domain.model.FieldKind.Number, 0),
                 com.mjolnir.tijori.domain.model.CategoryField("fld2", "custom", "Valid until", com.mjolnir.tijori.domain.model.FieldKind.Date, 1),
