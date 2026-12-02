@@ -13,6 +13,7 @@ interface CategoryRepository {
         colorKey: String,
         keepsOne: Boolean,
         groupByFolder: Boolean = false,
+        namePrefix: String = "",
     ): Category?
     /** Backup restore: inserts the category only if its id is absent (local wins). Returns whether inserted. */
     suspend fun restore(category: Category): Boolean
@@ -23,6 +24,7 @@ interface CategoryRepository {
         colorKey: String,
         keepsOne: Boolean,
         groupByFolder: Boolean = false,
+        namePrefix: String = "",
     )
     suspend fun setHidden(id: String, hidden: Boolean)
 

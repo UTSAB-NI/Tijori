@@ -28,9 +28,10 @@ internal fun CategoryEntity.toDomain() = Category(
     hidden = hidden,
     sortOrder = sortOrder,
     groupByFolder = groupByFolder,
+    namePrefix = namePrefix,
 )
 
-internal fun FolderEntity.toDomain() = Folder(id = id, name = name)
+internal fun FolderEntity.toDomain() = Folder(id = id, name = name, namePrefix = namePrefix, reminderDay = reminderDay)
 
 internal fun EntryEntity.toDomain() = Entry(
     id = id,
@@ -46,6 +47,7 @@ internal fun EntryEntity.toDomain() = Entry(
     lastReminderThreshold = lastReminderThreshold,
     createdAt = Instant.ofEpochMilli(createdAt),
     updatedAt = Instant.ofEpochMilli(updatedAt),
+    amountMinor = amountMinor,
 )
 
 internal fun Entry.toEntity() = EntryEntity(
@@ -62,6 +64,7 @@ internal fun Entry.toEntity() = EntryEntity(
     lastReminderThreshold = lastReminderThreshold,
     createdAt = createdAt.toEpochMilli(),
     updatedAt = updatedAt.toEpochMilli(),
+    amountMinor = amountMinor,
 )
 
 internal fun EntryFileEntity.toDomain() = EntryFile(

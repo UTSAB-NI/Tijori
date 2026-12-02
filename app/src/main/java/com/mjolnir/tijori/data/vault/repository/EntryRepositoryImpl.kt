@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.data.vault.repository
 
+import com.mjolnir.tijori.domain.rules.MAX_AMOUNT_MINOR
 import androidx.room.withTransaction
 import com.mjolnir.tijori.data.vault.CatalogDirtyFlag
 import com.mjolnir.tijori.data.vault.VaultDatabase
@@ -247,6 +248,7 @@ class EntryRepositoryImpl @Inject constructor(
         lastReminderThreshold = lastReminderThreshold,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        amountMinor = amountMinor?.takeIf { it in 0..MAX_AMOUNT_MINOR },
     )
 
     private fun com.mjolnir.tijori.domain.model.DraftFile.toNewEntity(entryId: String, position: Int, now: Long) =

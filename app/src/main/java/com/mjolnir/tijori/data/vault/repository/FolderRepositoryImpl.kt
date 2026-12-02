@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.data.vault.repository
 
+import com.mjolnir.tijori.domain.rules.NAME_PREFIX_MAX
 import androidx.room.withTransaction
 import com.mjolnir.tijori.data.vault.CatalogDirtyFlag
 import com.mjolnir.tijori.data.vault.VaultDatabase
@@ -28,13 +29,15 @@ class FolderRepositoryImpl @Inject constructor(
     override fun observeAll(): Flow<List<Folder>> =
         folderDao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
-    override suspend fun create(name: String): Folder? = db.withTransaction {
+    override suspend fun create(name: String, namePrefix: String, reminderDay: Int?): Folder? = db.withTransaction {
         val check = NameRules.validate(name, folderDao.getAll().map { it.name })
         if (check !is NameCheck.Valid) return@withTransaction null
         val entity = FolderEntity(
             id = UUID.randomUUID().toString(),
             name = check.name,
             createdAt = System.currentTimeMillis(),
+            namePrefix = namePrefix.trim().take(NAME_PREFIX_MAX),
+            reminderDay = reminderDay?.takeIf { it in 1..31 },
         )
         folderDao.insert(entity)
         dirty.markDirty()
@@ -43,16 +46,24 @@ class FolderRepositoryImpl @Inject constructor(
 
     override suspend fun restore(folder: Folder): Boolean = db.withTransaction {
         if (folderDao.getById(folder.id) != null) return@withTransaction false
-        folderDao.insert(FolderEntity(folder.id, folder.name, System.currentTimeMillis()))
+        folderDao.insert(
+            FolderEntity(
+                id = folder.id,
+                name = folder.name,
+                createdAt = System.currentTimeMillis(),
+                namePrefix = folder.namePrefix,
+                reminderDay = folder.reminderDay,
+            ),
+        )
         true
     }
 
-    override suspend fun update(id: String, name: String) {
+    override suspend fun update(id: String, name: String, namePrefix: String, reminderDay: Int?) {
         db.withTransaction {
             val current = folderDao.getById(id) ?: return@withTransaction
             val check = NameRules.validate(name, folderDao.getAll().map { it.name }, ignoring = current.name)
             if (check !is NameCheck.Valid) return@withTransaction
-            folderDao.rename(id, check.name)
+            folderDao.update(id, check.name, namePrefix.trim().take(NAME_PREFIX_MAX), reminderDay?.takeIf { it in 1..31 })
             dirty.markDirty()
         }
     }

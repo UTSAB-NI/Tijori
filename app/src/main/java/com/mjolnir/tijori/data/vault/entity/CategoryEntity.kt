@@ -17,4 +17,5 @@ data class CategoryEntity(
     val sortOrder: Int,
     /** Owner screen shows folders as a step before the documents. */
     @ColumnInfo(defaultValue = "0") val groupByFolder: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val namePrefix: String = "",
 )

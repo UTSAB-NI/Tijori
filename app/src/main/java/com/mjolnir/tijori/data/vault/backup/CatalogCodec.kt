@@ -82,10 +82,10 @@ object CatalogCodec {
         categories = categories.map {
             CatalogCategory(
                 it.id, it.name, it.iconKey, it.colorKey, it.keepsOne,
-                it.isDefault, it.isFallback, it.hidden, it.sortOrder, it.groupByFolder,
+                it.isDefault, it.isFallback, it.hidden, it.sortOrder, it.groupByFolder, it.namePrefix,
             )
         },
-        folders = folders.map { CatalogFolder(it.id, it.name) },
+        folders = folders.map { CatalogFolder(it.id, it.name, it.namePrefix, it.reminderDay) },
         entries = entries.map { (e, files) ->
             CatalogEntryDoc(
                 id = e.id,
@@ -101,6 +101,7 @@ object CatalogCodec {
                 lastReminderThreshold = e.lastReminderThreshold,
                 createdAt = e.createdAt.toEpochMilli(),
                 updatedAt = e.updatedAt.toEpochMilli(),
+                amountMinor = e.amountMinor,
                 files = files.map {
                     CatalogFileDoc(it.id, it.position, it.label, it.mimeType, it.sizeBytes, it.createdAt.toEpochMilli())
                 },
@@ -131,10 +132,10 @@ object CatalogCodec {
             categories = categories.map {
                 Category(
                     it.id, it.name, it.iconKey, it.colorKey, it.keepsOne,
-                    it.isDefault, it.isFallback, it.hidden, it.sortOrder, it.groupByFolder,
+                    it.isDefault, it.isFallback, it.hidden, it.sortOrder, it.groupByFolder, it.namePrefix,
                 )
             },
-            folders = folders.map { Folder(it.id, it.name) },
+            folders = folders.map { Folder(it.id, it.name, it.namePrefix, it.reminderDay) },
             entries = entries.map { e ->
                 CatalogEntry(
                     entry = Entry(
@@ -151,6 +152,7 @@ object CatalogCodec {
                         lastReminderThreshold = e.lastReminderThreshold,
                         createdAt = Instant.ofEpochMilli(e.createdAt),
                         updatedAt = Instant.ofEpochMilli(e.updatedAt),
+                        amountMinor = e.amountMinor,
                     ),
                     files = e.files.sortedBy { it.position }.map {
                         EntryFile(

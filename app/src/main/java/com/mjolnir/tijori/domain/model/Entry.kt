@@ -17,6 +17,8 @@ data class Entry(
     val lastReminderThreshold: Int?,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** Optional bill amount in minor units (paise/cents). */
+    val amountMinor: Long? = null,
 )
 
 /** Read model for list/grid UI. */
@@ -70,6 +72,7 @@ data class EntryDraft(
     val archived: Boolean,
     val files: List<DraftFile>,
     val supersede: SupersedeDecision = SupersedeDecision.Ask,
+    val amountMinor: Long? = null,
 )
 
 enum class EntryValidationError {

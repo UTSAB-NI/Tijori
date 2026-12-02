@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.data.vault.repository
 
+import com.mjolnir.tijori.domain.rules.NAME_PREFIX_MAX
 import androidx.room.withTransaction
 import com.mjolnir.tijori.data.vault.CatalogDirtyFlag
 import com.mjolnir.tijori.data.vault.VaultDatabase
@@ -36,6 +37,7 @@ class CategoryRepositoryImpl @Inject constructor(
         colorKey: String,
         keepsOne: Boolean,
         groupByFolder: Boolean,
+        namePrefix: String,
     ): Category? = db.withTransaction {
         val check = NameRules.validate(name, categoryDao.getAll().map { it.name })
         if (check !is NameCheck.Valid) return@withTransaction null
@@ -46,6 +48,7 @@ class CategoryRepositoryImpl @Inject constructor(
             colorKey = colorKey,
             keepsOne = keepsOne,
             groupByFolder = groupByFolder,
+            namePrefix = namePrefix.trim().take(NAME_PREFIX_MAX),
             isDefault = false,
             isFallback = false,
             hidden = false,
@@ -70,6 +73,7 @@ class CategoryRepositoryImpl @Inject constructor(
                 hidden = category.hidden,
                 sortOrder = category.sortOrder,
                 groupByFolder = category.groupByFolder,
+                namePrefix = category.namePrefix,
             ),
         )
         true
@@ -82,12 +86,13 @@ class CategoryRepositoryImpl @Inject constructor(
         colorKey: String,
         keepsOne: Boolean,
         groupByFolder: Boolean,
+        namePrefix: String,
     ) {
         db.withTransaction {
             val current = categoryDao.getById(id) ?: return@withTransaction
             val check = NameRules.validate(name, categoryDao.getAll().map { it.name }, ignoring = current.name)
             if (check !is NameCheck.Valid) return@withTransaction
-            categoryDao.update(id, check.name, iconKey, colorKey, keepsOne, groupByFolder)
+            categoryDao.update(id, check.name, iconKey, colorKey, keepsOne, groupByFolder, namePrefix.trim().take(NAME_PREFIX_MAX))
             dirty.markDirty()
         }
     }

@@ -30,7 +30,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         EntryFileEntity::class,
         PendingDeletionEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class VaultDatabase : RoomDatabase() {
@@ -60,6 +60,17 @@ abstract class VaultDatabase : RoomDatabase() {
             }
         }
 
+        /** v3: optional bill amount on entries; name prefixes on categories and folders; monthly folder reminder. */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE entries ADD COLUMN amountMinor INTEGER")
+                db.execSQL("ALTER TABLE categories ADD COLUMN namePrefix TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE folders ADD COLUMN namePrefix TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE folders ADD COLUMN reminderDay INTEGER")
+                db.execSQL("ALTER TABLE folders ADD COLUMN lastReminderMonth INTEGER")
+            }
+        }
+
         private val nativeLoaded: Boolean by lazy {
             // sqlcipher-android does not load its native library itself (see docs/entries/proofs.md).
             System.loadLibrary("sqlcipher")
@@ -82,7 +93,7 @@ abstract class VaultDatabase : RoomDatabase() {
             return Room.databaseBuilder(context.applicationContext, VaultDatabase::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(key, null, wal))
                 .setJournalMode(if (wal) JournalMode.WRITE_AHEAD_LOGGING else JournalMode.TRUNCATE)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(VaultCallback)
                 .build()
         }

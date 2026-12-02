@@ -49,4 +49,5 @@ data class EntryEntity(
     val lastReminderThreshold: Int?,
     val createdAt: Long,
     val updatedAt: Long,
+    val amountMinor: Long? = null,
 )

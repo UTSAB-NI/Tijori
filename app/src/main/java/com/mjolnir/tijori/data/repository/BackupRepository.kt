@@ -302,7 +302,7 @@ class BackupRepository @Inject constructor(
                     id = e.id, title = e.title, ownerId = e.ownerId, categoryId = e.categoryId,
                     folderId = e.folderId, docDate = e.docDate, expiryDate = e.expiryDate, note = e.note,
                     pinned = e.pinned, archived = e.archived, files = draftFiles,
-                    supersede = SupersedeDecision.KeepBoth,
+                    supersede = SupersedeDecision.KeepBoth, amountMinor = e.amountMinor,
                 ),
             )
             if (result !is SaveResult.Saved) throw IOException("Entry rejected")

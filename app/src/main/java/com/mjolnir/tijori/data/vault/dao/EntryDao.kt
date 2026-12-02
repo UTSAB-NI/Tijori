@@ -88,7 +88,7 @@ interface EntryDao {
             "OR f.name LIKE :pattern ESCAPE '\\' OR e.note LIKE :pattern ESCAPE '\\' " +
             "OR EXISTS (SELECT 1 FROM entry_files sf WHERE sf.entryId = e.id " +
             "AND sf.label LIKE :pattern ESCAPE '\\')) " +
-            "ORDER BY e.updatedAt DESC, e.id",
+            "ORDER BY COALESCE(e.docDay, e.createdAt / 86400000) DESC, e.updatedAt DESC, e.id",
     )
     fun observeSummaries(
         pattern: String,
@@ -111,7 +111,7 @@ interface EntryDao {
             "JOIN persons p ON p.id = e.ownerId " +
             "LEFT JOIN folders f ON f.id = e.folderId " +
             "WHERE e.pinned = 1 AND e.archived = 0 " +
-            "ORDER BY e.updatedAt DESC, e.id",
+            "ORDER BY COALESCE(e.docDay, e.createdAt / 86400000) DESC, e.updatedAt DESC, e.id",
     )
     fun observePinned(): Flow<List<EntrySummaryRow>>
 

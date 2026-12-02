@@ -50,10 +50,16 @@ data class CatalogCategory(
     val hidden: Boolean,
     val sortOrder: Int,
     val groupByFolder: Boolean = false,
+    val namePrefix: String = "",
 )
 
 @Serializable
-data class CatalogFolder(val id: String, val name: String)
+data class CatalogFolder(
+    val id: String,
+    val name: String,
+    val namePrefix: String = "",
+    val reminderDay: Int? = null,
+)
 
 @Serializable
 data class CatalogEntryDoc(
@@ -70,6 +76,7 @@ data class CatalogEntryDoc(
     val lastReminderThreshold: Int? = null,
     val createdAt: Long,
     val updatedAt: Long,
+    val amountMinor: Long? = null,
     val files: List<CatalogFileDoc>,
 )
 

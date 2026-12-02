@@ -20,8 +20,14 @@ interface FolderDao {
     @Insert
     suspend fun insert(folder: FolderEntity)
 
-    @Query("UPDATE folders SET name = :name WHERE id = :id")
-    suspend fun rename(id: String, name: String)
+    @Query("UPDATE folders SET name = :name, namePrefix = :namePrefix, reminderDay = :reminderDay WHERE id = :id")
+    suspend fun update(id: String, name: String, namePrefix: String, reminderDay: Int?)
+
+    @Query("UPDATE folders SET lastReminderMonth = :month WHERE id = :id")
+    suspend fun setLastReminderMonth(id: String, month: Int)
+
+    @Query("SELECT * FROM folders WHERE reminderDay IS NOT NULL")
+    suspend fun getWithReminder(): List<FolderEntity>
 
     /** Entries in the folder keep existing: their folderId becomes null (FK SET NULL). */
     @Query("DELETE FROM folders WHERE id = :id")

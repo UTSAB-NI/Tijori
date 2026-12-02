@@ -12,6 +12,8 @@ data class Category(
     val sortOrder: Int,
     /** The owner screen of this category shows folders as a step before the documents. */
     val groupByFolder: Boolean = false,
+    /** Prefix of generated document names ("Servicing invoice"); blank = no generated names. */
+    val namePrefix: String = "",
 )
 
 sealed interface DeleteCategoryResult {
