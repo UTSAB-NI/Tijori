@@ -95,6 +95,10 @@ fun TijoriNavHost(showAuthIntro: Boolean = false) {
                             folderKey = key.folderKey,
                             onBack = { backStack.removeLastOrNull() },
                             onEntryClick = { backStack.add(EntryDetailRoute(it)) },
+                            onOpenSingle = { entryId ->
+                                backStack.removeLastOrNull()
+                                backStack.add(EntryDetailRoute(entryId))
+                            },
                             onFolderClick = { backStack.add(OwnerRoute(key.categoryId, key.ownerId, it)) },
                             onAddClick = {
                                 val folderId = key.folderKey?.takeIf { it != NO_FOLDER_KEY }

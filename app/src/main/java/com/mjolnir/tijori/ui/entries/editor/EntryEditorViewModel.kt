@@ -34,7 +34,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import java.time.LocalDate
+import com.mjolnir.tijori.domain.model.EntryFilter
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -73,6 +80,20 @@ class EntryEditorViewModel @AssistedInject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
     val folders: StateFlow<List<Folder>> = folderRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    /** Ids of folders that already hold (non-archived) entries of the category currently selected. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val foldersInCategory: StateFlow<Set<String>> = _state
+        .map { it.categoryId }
+        .distinctUntilChanged()
+        .flatMapLatest { categoryId ->
+            if (categoryId == null) {
+                flowOf(emptySet())
+            } else {
+                entries.observeSummaries(EntryFilter(categoryId = categoryId), LocalDate.now())
+                    .map { list -> list.mapNotNullTo(mutableSetOf()) { it.entry.folderId } }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
     val scannerAvailable: StateFlow<Boolean> = scannerSession.available
 
     // Files encrypted into the vault by this editor but not saved yet. Main-thread owned.

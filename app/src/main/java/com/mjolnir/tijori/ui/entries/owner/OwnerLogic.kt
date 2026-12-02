@@ -23,6 +23,13 @@ data class OwnerListing(
     val grouped: Boolean = false,
 )
 
+/**
+ * The entry id to open straight away: the owner screen at its top level (no [folderKey]), active mode, flat
+ * list with exactly one document. Null otherwise.
+ */
+fun singleDocumentToOpen(listing: OwnerListing, folderKey: String?, archived: Boolean): String? =
+    if (folderKey == null && !archived && !listing.grouped && listing.rows.size == 1) listing.rows.single().id else null
+
 /** Folder-route key of the documents that have no folder. */
 const val NO_FOLDER_KEY = "__none"
 
@@ -60,21 +67,20 @@ fun inFolder(entries: List<EntrySummary>, folderKey: String): List<EntrySummary>
 
 /**
  * What the owner screen shows. [folderKey] set: only that folder's documents (no chips). Otherwise a
- * [groupByFolder] category shows folder cards in active mode once the owner has at least one folder, and
- * everything else the flat list with chips.
+ * owner with at least one folder in the category sees folder cards in active mode (plus "No folder" for loose
+ * documents), and everything else the flat list with chips. No setting: using a folder is what turns it on.
  */
 fun ownerView(
     entries: List<EntrySummary>,
     selectedFolderId: String?,
     today: LocalDate,
     folderKey: String?,
-    groupByFolder: Boolean,
     archived: Boolean,
 ): OwnerListing = when {
     folderKey != null ->
         OwnerListing(emptyList(), null, inFolder(entries, folderKey).map { it.toRowUi(today) })
     // No named folder yet (e.g. older documents): skip the cards, a lone "No folder" card is a pointless step.
-    groupByFolder && !archived && entries.any { it.entry.folderId != null } ->
+    !archived && entries.any { it.entry.folderId != null } ->
         OwnerListing(emptyList(), null, emptyList(), folderGroups(entries, today), grouped = true)
     else -> ownerListing(entries, selectedFolderId, today)
 }

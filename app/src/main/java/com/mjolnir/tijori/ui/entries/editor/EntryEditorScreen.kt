@@ -105,6 +105,7 @@ fun EntryEditorScreen(
     val persons by viewModel.persons.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val foldersInCategory by viewModel.foldersInCategory.collectAsStateWithLifecycle()
     val scannerAvailable by viewModel.scannerAvailable.collectAsStateWithLifecycle()
 
     val currentOnDone by rememberUpdatedState(onDone)
@@ -175,6 +176,7 @@ fun EntryEditorScreen(
                 persons = persons,
                 categories = categories,
                 folders = folders,
+                foldersInCategory = foldersInCategory,
                 scannerAvailable = scannerAvailable,
                 onTitleChange = viewModel::onTitleChange,
                 onNoteChange = viewModel::onNoteChange,
@@ -220,6 +222,7 @@ private fun EditorContent(
     persons: List<Person>,
     categories: List<Category>,
     folders: List<Folder>,
+    foldersInCategory: Set<String>,
     scannerAvailable: Boolean,
     onTitleChange: (String) -> Unit,
     onNoteChange: (String) -> Unit,
@@ -245,7 +248,9 @@ private fun EditorContent(
         categories.filter { !it.hidden || it.id == state.categoryId }
     }
     val category = remember(categories, state.categoryId) { categories.firstOrNull { it.id == state.categoryId } }
-    val folderOptions = remember(folders) { listOf<Folder?>(null) + folders }
+    val folderOptions = remember(folders, foldersInCategory) {
+        listOf<Folder?>(null) + orderedFolders(folders, foldersInCategory)
+    }
     val presets = remember(category, state.files.size) { labelPresets(category, state.files.size) }
 
     Column(

@@ -98,7 +98,7 @@ class OwnerFolderStepTest {
 
     @Test
     fun groupedCategoryShowsCardsNotRows() {
-        val view = ownerView(entries, null, TODAY, folderKey = null, groupByFolder = true, archived = false)
+        val view = ownerView(entries, null, TODAY, folderKey = null, archived = false)
         assertTrue(view.grouped)
         assertTrue(view.rows.isEmpty())
         assertEquals(3, view.folderGroups.size)
@@ -106,36 +106,53 @@ class OwnerFolderStepTest {
 
     @Test
     fun folderRouteListsOnlyThatFolder() {
-        val view = ownerView(entries, null, TODAY, folderKey = "fb", groupByFolder = true, archived = false)
+        val view = ownerView(entries, null, TODAY, folderKey = "fb", archived = false)
         assertEquals(listOf("1", "3"), view.rows.map { it.id })
         assertTrue(!view.grouped)
     }
 
     @Test
     fun noFolderRouteListsFolderlessOnly() {
-        val view = ownerView(entries, null, TODAY, folderKey = NO_FOLDER_KEY, groupByFolder = true, archived = false)
+        val view = ownerView(entries, null, TODAY, folderKey = NO_FOLDER_KEY, archived = false)
         assertEquals(listOf("4"), view.rows.map { it.id })
     }
 
     @Test
     fun archivedModeIsFlatEvenInGroupedCategory() {
-        val view = ownerView(entries, null, TODAY, folderKey = null, groupByFolder = true, archived = true)
+        val view = ownerView(entries, null, TODAY, folderKey = null, archived = true)
         assertTrue(!view.grouped)
         assertEquals(4, view.rows.size)
     }
 
     @Test
-    fun ungroupedCategoryKeepsChipsAndFlatList() {
-        val view = ownerView(entries, "fb", TODAY, folderKey = null, groupByFolder = false, archived = false)
-        assertEquals(listOf("1", "3"), view.rows.map { it.id })
-        assertEquals(listOf("fa", "fb"), view.folderChips.map { it.id })
+    fun ownerWithoutFoldersKeepsFlatList() {
+        val view = ownerView(listOf(summary("1"), summary("2")), null, TODAY, folderKey = null, archived = false)
+        assertEquals(listOf("1", "2"), view.rows.map { it.id })
+        assertTrue(!view.grouped)
     }
 
     @Test
     fun groupedCategoryWithoutAnyFolderShowsDocumentsDirectly() {
         val loose = listOf(summary("1"), summary("2"))
-        val view = ownerView(loose, null, TODAY, folderKey = null, groupByFolder = true, archived = false)
+        val view = ownerView(loose, null, TODAY, folderKey = null, archived = false)
         assertTrue(!view.grouped)
         assertEquals(listOf("1", "2"), view.rows.map { it.id })
+    }
+
+    @Test
+    fun singleDocumentOpensDirectly() {
+        val listing = ownerView(listOf(summary("1")), null, TODAY, folderKey = null, archived = false)
+        assertEquals("1", singleDocumentToOpen(listing, null, archived = false))
+    }
+
+    @Test
+    fun noShortcutForSeveralDocumentsFoldersOrArchive() {
+        val two = ownerView(listOf(summary("1"), summary("2")), null, TODAY, folderKey = null, archived = false)
+        assertNull(singleDocumentToOpen(two, null, archived = false))
+        val one = ownerView(listOf(summary("1")), null, TODAY, folderKey = null, archived = false)
+        assertNull(singleDocumentToOpen(one, "fa", archived = false)) // inside a folder route
+        assertNull(singleDocumentToOpen(one, null, archived = true))
+        val folders = ownerView(listOf(summary("1", folderId = "fa")), null, TODAY, folderKey = null, archived = false)
+        assertNull(singleDocumentToOpen(folders, null, archived = false)) // folder cards, not a list
     }
 }

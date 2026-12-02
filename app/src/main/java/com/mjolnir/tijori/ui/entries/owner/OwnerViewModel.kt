@@ -89,7 +89,6 @@ class OwnerViewModel @AssistedInject constructor(
                 selectedFolderId = folder,
                 today = LocalDate.now(),
                 folderKey = target.folderKey,
-                groupByFolder = categories.firstOrNull { it.id == target.categoryId }?.groupByFolder == true,
                 archived = archived,
             ),
         )

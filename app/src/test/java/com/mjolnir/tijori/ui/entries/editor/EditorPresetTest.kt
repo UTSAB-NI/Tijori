@@ -46,3 +46,22 @@ class EditorPresetTest {
         assertEquals("b", sel.categoryId)
     }
 }
+
+class OrderedFoldersTest {
+    private val folders = listOf(
+        com.mjolnir.tijori.domain.model.Folder("1", "Scooter"),
+        com.mjolnir.tijori.domain.model.Folder("2", "EMI"),
+        com.mjolnir.tijori.domain.model.Folder("3", "Trip"),
+    )
+
+    @Test
+    fun foldersUsedInTheCategoryComeFirstThenByName() {
+        assertEquals(listOf("3", "2", "1"), orderedFolders(folders, setOf("3")).map { it.id })
+        assertEquals(listOf("2", "3", "1"), orderedFolders(folders, setOf("2", "3")).map { it.id })
+    }
+
+    @Test
+    fun noUsedFoldersMeansPlainNameOrder() {
+        assertEquals(listOf("2", "1", "3"), orderedFolders(folders, emptySet()).map { it.id })
+    }
+}

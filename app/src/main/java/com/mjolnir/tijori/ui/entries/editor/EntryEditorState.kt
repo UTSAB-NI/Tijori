@@ -5,6 +5,7 @@ import com.mjolnir.tijori.domain.model.Category
 import com.mjolnir.tijori.domain.model.DraftFile
 import com.mjolnir.tijori.domain.model.EntryDraft
 import com.mjolnir.tijori.domain.model.EntryValidationError
+import com.mjolnir.tijori.domain.model.Folder
 import com.mjolnir.tijori.domain.model.SaveResult
 import com.mjolnir.tijori.domain.model.SupersedeDecision
 import com.mjolnir.tijori.domain.rules.EntryLimits
@@ -132,6 +133,10 @@ fun relabelFile(files: List<EditorFile>, index: Int, label: String?): List<Edito
     } else {
         files
     }
+
+/** Folders already used in the selected category first (by name), then the others (by name). */
+fun orderedFolders(folders: List<Folder>, usedInCategory: Set<String>): List<Folder> =
+    folders.sortedWith(compareBy<Folder>({ it.id !in usedInCategory }, { it.name.lowercase() }))
 
 /** Label choices for the file list: presets of the category plus nothing else (custom text is free-form). */
 fun labelPresets(category: Category?, fileCount: Int): List<String> =

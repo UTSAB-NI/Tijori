@@ -35,7 +35,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
@@ -91,6 +96,7 @@ fun OwnerScreen(
     folderKey: String?,
     onBack: () -> Unit,
     onEntryClick: (String) -> Unit,
+    onOpenSingle: (String) -> Unit,
     onFolderClick: (String) -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -101,6 +107,17 @@ fun OwnerScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val spacing = TijoriTheme.spacing
+    // A lone document opens straight away (the owner screen is replaced, so Back returns to the category).
+    // The user can still reach this screen's list: it only auto-opens once per visit.
+    var autoOpened by rememberSaveable { mutableStateOf(false) }
+    val single = if (state.loaded) singleDocumentToOpen(state.listing, folderKey, state.archived) else null
+    val currentOpenSingle by rememberUpdatedState(onOpenSingle)
+    LaunchedEffect(single) {
+        if (single != null && !autoOpened) {
+            autoOpened = true
+            currentOpenSingle(single)
+        }
+    }
     val body = remember(state) {
         val listing = state.listing
         when {
