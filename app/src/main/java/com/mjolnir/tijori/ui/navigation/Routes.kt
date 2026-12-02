@@ -44,6 +44,10 @@ data class EditEntryRoute(val entryId: String) : NavKey
 @Serializable
 data object CategoriesRoute : NavKey
 
+/** The fields (licence number, ...) one category asks for on its documents. */
+@Serializable
+data class CategoryFieldsRoute(val categoryId: String) : NavKey
+
 @Serializable
 data object PeopleRoute : NavKey
 

@@ -43,3 +43,12 @@ val UnarchiveIcon: ImageVector by lazy {
             "L6.5,15L12,9.5zM5.12,5l0.81,-1h12l0.94,1L5.12,5z",
     )
 }
+
+/** "Content copy". */
+val CopyIcon: ImageVector by lazy {
+    glyph(
+        "Filled.ContentCopy",
+        "M16,1L4,1c-1.1,0 -2,0.9 -2,2v14h2L4,3h12L16,1zM19,5L8,5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2" +
+            "L21,7c0,-1.1 -0.9,-2 -2,-2zM19,21L8,21L8,7h11v14z",
+    )
+}

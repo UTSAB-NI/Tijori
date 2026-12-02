@@ -14,7 +14,10 @@ import com.mjolnir.tijori.domain.repository.CategoryRepository
 import com.mjolnir.tijori.domain.repository.EntryRepository
 import com.mjolnir.tijori.domain.repository.FolderRepository
 import com.mjolnir.tijori.domain.repository.PersonRepository
+import com.mjolnir.tijori.domain.model.CategoryField
+import com.mjolnir.tijori.domain.repository.CategoryFieldRepository
 import com.mjolnir.tijori.domain.rules.DocumentNames
+import com.mjolnir.tijori.domain.rules.FieldRules
 import com.mjolnir.tijori.domain.rules.EntryLimits
 import com.mjolnir.tijori.domain.rules.NameCheck
 import com.mjolnir.tijori.domain.rules.NameRules
@@ -62,6 +65,7 @@ class EntryEditorViewModel @AssistedInject constructor(
     private val categoryRepository: CategoryRepository,
     private val personRepository: PersonRepository,
     private val folderRepository: FolderRepository,
+    private val fieldRepository: CategoryFieldRepository,
     private val importer: FileImporter,
     private val thumbnails: EntryThumbnailLoader,
     private val syncScheduler: SyncScheduler,
@@ -98,6 +102,8 @@ class EntryEditorViewModel @AssistedInject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+    val categoryFields: StateFlow<List<CategoryField>> = fieldRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
     val scannerAvailable: StateFlow<Boolean> = scannerSession.available
 
     // Files encrypted into the vault by this editor but not saved yet. Main-thread owned.
@@ -176,6 +182,7 @@ class EntryEditorViewModel @AssistedInject constructor(
                 expiryDay = e.expiryDate?.toEpochDay(),
                 note = e.note,
                 amountText = e.amountMinor?.let(DocumentNames::amountToInput).orEmpty(),
+                fieldValues = detail.fields.associate { f -> f.field.id to f.value },
                 files = detail.files.sortedBy { f -> f.position }
                     .map { f -> EditorFile(f.id, f.label, f.mimeType, f.sizeBytes, isNew = false) },
             )
@@ -211,6 +218,8 @@ class EntryEditorViewModel @AssistedInject constructor(
     }
 
     fun onFolderChange(id: String?) = _state.update { it.copy(folderId = id) }
+    fun onFieldChange(fieldId: String, text: String) =
+        _state.update { it.copy(fieldValues = it.fieldValues + (fieldId to text.take(FieldRules.MAX_VALUE))) }
     fun onAmountChange(text: String) =
         _state.update { it.copy(amountText = text.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(AMOUNT_INPUT_MAX)) }
     fun onDocDayChange(day: Long?) = _state.update { it.copy(docDay = day) }

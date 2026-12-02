@@ -79,6 +79,7 @@ private const val HiddenAlpha = 0.6f
 @Composable
 fun CategoriesScreen(
     onBack: () -> Unit,
+    onFieldsClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CategoriesViewModel = hiltViewModel(),
 ) {
@@ -128,6 +129,7 @@ fun CategoriesScreen(
                     CategoryListRow(
                         row = row,
                         onEdit = { editingId = row.category.id },
+                        onFieldsClick = { onFieldsClick(row.category.id) },
                         onSetHidden = { hidden -> viewModel.setHidden(row.category, hidden) },
                         onDelete = { viewModel.requestDelete(row) },
                     )
@@ -179,6 +181,7 @@ internal fun entriesWord(count: Int): String = if (count == 1) "entry" else "ent
 private fun CategoryListRow(
     row: CategoryRow,
     onEdit: () -> Unit,
+    onFieldsClick: () -> Unit,
     onSetHidden: (Boolean) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -214,6 +217,13 @@ private fun CategoryListRow(
                         onClick = {
                             menuOpen = false
                             onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Fields") },
+                        onClick = {
+                            menuOpen = false
+                            onFieldsClick()
                         },
                     )
                     if (canHideCategory(category)) {

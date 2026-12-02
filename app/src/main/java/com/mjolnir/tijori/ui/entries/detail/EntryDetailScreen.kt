@@ -7,6 +7,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.pager.HorizontalPager
 import com.mjolnir.tijori.ui.components.ArchiveIcon
+import com.mjolnir.tijori.ui.components.CopyIcon
 import com.mjolnir.tijori.ui.components.PdfIcon
 import com.mjolnir.tijori.ui.components.UnarchiveIcon
 import com.mjolnir.tijori.ui.entries.shared.expiryLabel
@@ -392,6 +393,7 @@ private fun LoadedContent(
                 )
             }
         }
+        FieldStrip(detail.fields)
         ViewerControls(detail = detail, selectedIndex = selectedIndex, onSelect = onSelect, onInfo = onInfo)
     }
 }
@@ -428,6 +430,47 @@ private fun FilePage(
         isCurrent -> CenteredBox { CircularProgressIndicator(color = ViewerContent) }
         else -> CenteredBox { Text("PDF", style = MaterialTheme.typography.titleLarge, color = ViewerMuted) }
     }
+}
+
+/** The document's first field (e.g. its number) with a one-tap copy, above the page controls. */
+@Composable
+private fun FieldStrip(fields: List<com.mjolnir.tijori.domain.model.FieldValue>) {
+    val first = fields.firstOrNull() ?: return
+    val context = LocalContext.current
+    val spacing = TijoriTheme.spacing
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = spacing.lg, end = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(first.field.label, style = MaterialTheme.typography.labelSmall, color = ViewerMuted)
+            Text(
+                displayValue(first),
+                style = MaterialTheme.typography.titleMedium,
+                color = ViewerContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = { copyToClipboard(context, first.field.label, first.value) }) {
+            Icon(CopyIcon, contentDescription = "Copy ${first.field.label}", tint = ViewerContent)
+        }
+    }
+}
+
+/** One field in the details sheet, with a copy button. */
+@Composable
+private fun FieldRowItem(fv: com.mjolnir.tijori.domain.model.FieldValue) {
+    val context = LocalContext.current
+    SettingsRow(
+        headlineContent = { Text(displayValue(fv)) },
+        supportingContent = { Text(fv.field.label) },
+        trailingContent = {
+            IconButton(onClick = { copyToClipboard(context, fv.field.label, fv.value) }) {
+                Icon(CopyIcon, contentDescription = "Copy ${fv.field.label}")
+            }
+        },
+    )
 }
 
 /** Bottom bar: previous / "2 of 3 · Back" / next for multi-file documents, and the expiry state. */
@@ -507,6 +550,7 @@ private fun DetailInfoSheet(detail: EntryDetail, onDismiss: () -> Unit, modifier
                 modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.sm),
                 style = MaterialTheme.typography.titleLarge,
             )
+            detail.fields.forEach { FieldRowItem(it) }
             rows.forEach { MetaRowItem(it) }
         }
     }

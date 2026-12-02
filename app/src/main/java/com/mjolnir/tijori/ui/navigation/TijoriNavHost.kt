@@ -22,6 +22,7 @@ import com.mjolnir.tijori.ui.entries.person.PersonScreen
 import com.mjolnir.tijori.ui.motion.LocalSharedTransitionScope
 import com.mjolnir.tijori.ui.motion.TijoriMotion
 import com.mjolnir.tijori.ui.organize.CategoriesScreen
+import com.mjolnir.tijori.ui.organize.CategoryFieldsScreen
 import com.mjolnir.tijori.ui.organize.FoldersScreen
 import com.mjolnir.tijori.ui.organize.PeopleScreen
 import com.mjolnir.tijori.ui.settings.ChangePinScreen
@@ -129,7 +130,15 @@ fun TijoriNavHost(showAuthIntro: Boolean = false) {
                             onFoldersClick = { backStack.add(FoldersRoute) },
                         )
                     }
-                    entry<CategoriesRoute> { CategoriesScreen(onBack = { backStack.removeLastOrNull() }) }
+                    entry<CategoriesRoute> {
+                        CategoriesScreen(
+                            onBack = { backStack.removeLastOrNull() },
+                            onFieldsClick = { backStack.add(CategoryFieldsRoute(it)) },
+                        )
+                    }
+                    entry<CategoryFieldsRoute> { key ->
+                        CategoryFieldsScreen(categoryId = key.categoryId, onBack = { backStack.removeLastOrNull() })
+                    }
                     entry<PeopleRoute> { PeopleScreen(onBack = { backStack.removeLastOrNull() }) }
                     entry<FoldersRoute> { FoldersScreen(onBack = { backStack.removeLastOrNull() }) }
                     entry<ChangePinRoute> { ChangePinScreen(onDone = { backStack.removeLastOrNull() }) }

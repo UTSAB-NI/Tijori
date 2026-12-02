@@ -65,6 +65,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mjolnir.tijori.domain.model.Category
+import com.mjolnir.tijori.domain.model.CategoryField
+import com.mjolnir.tijori.domain.model.FieldKind
+import androidx.compose.runtime.key
+import androidx.compose.foundation.text.KeyboardOptions as FieldKeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import java.time.LocalDate
 import com.mjolnir.tijori.domain.model.Folder
 import com.mjolnir.tijori.domain.model.Person
 import com.mjolnir.tijori.domain.model.SupersedeDecision
@@ -110,6 +116,7 @@ fun EntryEditorScreen(
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val foldersInCategory by viewModel.foldersInCategory.collectAsStateWithLifecycle()
+    val categoryFields by viewModel.categoryFields.collectAsStateWithLifecycle()
     val scannerAvailable by viewModel.scannerAvailable.collectAsStateWithLifecycle()
 
     val currentOnDone by rememberUpdatedState(onDone)
@@ -194,6 +201,8 @@ fun EntryEditorScreen(
                 categories = categories,
                 folders = folders,
                 foldersInCategory = foldersInCategory,
+                categoryFields = categoryFields,
+                onFieldChange = viewModel::onFieldChange,
                 scannerAvailable = scannerAvailable,
                 onTitleChange = viewModel::onTitleChange,
                 onNoteChange = viewModel::onNoteChange,
@@ -242,6 +251,8 @@ private fun EditorContent(
     categories: List<Category>,
     folders: List<Folder>,
     foldersInCategory: Set<String>,
+    categoryFields: List<CategoryField>,
+    onFieldChange: (String, String) -> Unit,
     scannerAvailable: Boolean,
     onTitleChange: (String) -> Unit,
     onNoteChange: (String) -> Unit,
@@ -329,6 +340,22 @@ private fun EditorContent(
             onUseAutomaticName = onUseAutomaticName,
             onEditPrefix = { prefixDialog = true },
         )
+
+        val fieldsOfCategory = remember(categoryFields, state.categoryId) {
+            categoryFields.filter { it.categoryId == state.categoryId }.sortedBy { it.sortOrder }
+        }
+        if (fieldsOfCategory.isNotEmpty()) {
+            SectionLabel("${category?.name ?: "Document"} details")
+            fieldsOfCategory.forEach { field ->
+                key(field.id) {
+                    CategoryFieldInput(
+                        field = field,
+                        value = state.fieldValues[field.id].orEmpty(),
+                        onChange = { onFieldChange(field.id, it) },
+                    )
+                }
+            }
+        }
 
         SectionLabel("Details")
         SelectField(
@@ -471,4 +498,28 @@ private fun SupersedeDialog(
             }
         },
     )
+}
+
+/** One category field: a text/code field, or a date picker for date fields (stored as ISO text). */
+@Composable
+private fun CategoryFieldInput(field: CategoryField, value: String, onChange: (String) -> Unit) {
+    if (field.kind == FieldKind.Date) {
+        val epochDay = remember(value) { runCatching { LocalDate.parse(value).toEpochDay() }.getOrNull() }
+        DatePickerField(
+            label = field.label,
+            epochDay = epochDay,
+            onEpochDayChange = { day -> onChange(day?.let { LocalDate.ofEpochDay(it).toString() }.orEmpty()) },
+        )
+    } else {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(field.label) },
+            singleLine = true,
+            keyboardOptions = FieldKeyboardOptions(
+                capitalization = if (field.kind == FieldKind.Number) KeyboardCapitalization.Characters else KeyboardCapitalization.Sentences,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }

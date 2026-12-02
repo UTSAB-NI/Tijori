@@ -43,6 +43,8 @@ data class EntryEditorState(
     val note: String = "",
     /** Amount as typed; blank = none. */
     val amountText: String = "",
+    /** Typed values by category field id (all categories' fields; only the selected category's are saved). */
+    val fieldValues: Map<String, String> = emptyMap(),
     /** Name the app would give when [title] is left blank ("" when no prefix applies). */
     val autoTitle: String = "",
     val files: List<EditorFile> = emptyList(),
@@ -147,6 +149,7 @@ fun toDraft(
     files = state.files.map { it.toDraftFile() },
     supersede = supersede,
     amountMinor = DocumentNames.parseAmountMinor(state.amountText),
+    fieldValues = state.fieldValues,
 )
 
 /** Appends [file]; the caller has already checked [rejectionFor]. */

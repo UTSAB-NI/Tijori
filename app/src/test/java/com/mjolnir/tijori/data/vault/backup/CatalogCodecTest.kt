@@ -49,6 +49,26 @@ class CatalogCodecTest {
     }
 
     @Test
+    fun fieldsValuesAmountAndFolderLookRoundTrip() {
+        val withFields = snapshot.copy(
+            folders = listOf(Folder("f1", "Scooter", "Service {date}", 5, "star", "primary_container")),
+            categoryFields = listOf(
+                com.mjolnir.tijori.domain.model.CategoryField("fld1", "custom", "Licence number", com.mjolnir.tijori.domain.model.FieldKind.Number, 0),
+                com.mjolnir.tijori.domain.model.CategoryField("fld2", "custom", "Valid until", com.mjolnir.tijori.domain.model.FieldKind.Date, 1),
+            ),
+            entries = snapshot.entries.mapIndexed { i, e ->
+                if (i == 0) {
+                    e.copy(
+                        entry = e.entry.copy(amountMinor = 125_050),
+                        fieldValues = mapOf("fld1" to "MH12 1234", "fld2" to "2030-01-02"),
+                    )
+                } else e
+            },
+        )
+        assertEquals(withFields, CatalogCodec.decode(CatalogCodec.encode(withFields)))
+    }
+
+    @Test
     fun sensitivity_changedFieldBreaksEquality() {
         val changed = snapshot.copy(
             entries = snapshot.entries.mapIndexed { i, e ->
