@@ -143,3 +143,57 @@ class EditorAutoTitleTest {
         assertFalse(ok.copy(amountText = "12x").canSave)
     }
 }
+
+class EditorAutoNameFollowTest {
+    @Test
+    fun untouchedTitleFollowsTheSuggestion() {
+        val s = EntryEditorState(autoTitle = "Food 2027-07-01", title = "Food 2027-07-01")
+        val next = applyAutoTitle(s, "Scooter 2027-07-01")
+        assertEquals("Scooter 2027-07-01", next.title)
+        assertEquals("Scooter 2027-07-01", next.autoTitle)
+    }
+
+    @Test
+    fun editedTitleIsNeverOverwritten() {
+        val s = EntryEditorState(autoTitle = "A", title = "My own name", titleEdited = true)
+        val next = applyAutoTitle(s, "B")
+        assertEquals("My own name", next.title)
+        assertEquals("B", next.autoTitle)
+    }
+
+    @Test
+    fun useAutomaticNameRestoresAndResumesFollowing() {
+        val s = EntryEditorState(autoTitle = "B", title = "Mine", titleEdited = true)
+        val back = useAutomaticName(s)
+        assertEquals("B", back.title)
+        assertFalse(back.titleEdited)
+        assertEquals("C", applyAutoTitle(back, "C").title)
+    }
+
+    @Test
+    fun noPrefixMeansEmptySuggestionAndEmptyTitle() {
+        val next = applyAutoTitle(EntryEditorState(), "")
+        assertEquals("", next.title)
+    }
+}
+
+class PrefixSourceTest {
+    private fun folder(prefix: String) = com.mjolnir.tijori.domain.model.Folder("f", "Scooter", prefix)
+    private fun cat(prefix: String) = category().copy(name = "Finance", namePrefix = prefix)
+
+    @Test
+    fun folderPrefixWinsThenCategoryThenNone() {
+        assertEquals(PrefixKind.Folder, prefixSource(folder("Svc"), cat("Cat"))?.kind)
+        assertEquals(PrefixKind.Category, prefixSource(folder(""), cat("Cat"))?.kind)
+        assertEquals(PrefixKind.Category, prefixSource(null, cat("Cat"))?.kind)
+        assertNull(prefixSource(folder(" "), cat("")))
+        assertNull(prefixSource(null, null))
+    }
+
+    @Test
+    fun sourceCarriesNameAndPrefix() {
+        val src = prefixSource(folder("Svc"), null)!!
+        assertEquals("Scooter", src.name)
+        assertEquals("Svc", src.prefix)
+    }
+}

@@ -72,6 +72,7 @@ import com.mjolnir.tijori.domain.rules.EntryLimits
 import com.mjolnir.tijori.domain.rules.FileLabels
 import com.mjolnir.tijori.reminders.rememberNotificationPermissionRequester
 import com.mjolnir.tijori.ui.components.ConfirmDialog
+import com.mjolnir.tijori.ui.components.SectionLabel
 import com.mjolnir.tijori.ui.components.StatusMessage
 import com.mjolnir.tijori.ui.components.TijoriTopBar
 import com.mjolnir.tijori.ui.entries.shared.DatePickerField
@@ -161,10 +162,23 @@ fun EntryEditorScreen(
                 },
             )
         },
+        bottomBar = {
+            if (!state.isLoading && state.ownerId != null) {
+                SaveBar(
+                    message = state.message,
+                    saving = state.isSaving,
+                    canSave = state.canSave,
+                    onSave = onSave,
+                    modifier = Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                    ),
+                )
+            }
+        },
     ) { padding ->
         val contentModifier = Modifier
             .padding(padding)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         if (state.isLoading) {
             Box(contentModifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else if (state.ownerId == null) {
@@ -192,11 +206,12 @@ fun EntryEditorScreen(
                 onCreate = { createKind = it },
                 onPickFiles = pickFiles,
                 onScan = onScan,
+                onUseAutomaticName = viewModel::onUseAutomaticName,
+                onSavePrefix = viewModel::savePrefix,
                 onLabelChange = viewModel::onLabelChange,
                 onMoveFile = viewModel::onMoveFile,
                 onRemoveFile = viewModel::onRemoveFile,
                 loadThumbnail = loadThumbnail,
-                onSave = onSave,
                 modifier = contentModifier,
             )
         }
@@ -242,11 +257,13 @@ private fun EditorContent(
     onLabelChange: (Int, String?) -> Unit,
     onMoveFile: (Int, Int) -> Unit,
     onRemoveFile: (Int) -> Unit,
+    onUseAutomaticName: () -> Unit,
+    onSavePrefix: (PrefixKind, String) -> Unit,
     loadThumbnail: suspend (String, String) -> android.graphics.Bitmap?,
-    onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = TijoriTheme.spacing
+    var prefixDialog by rememberSaveable { mutableStateOf(false) }
     val owner = remember(persons, state.ownerId) { persons.firstOrNull { it.id == state.ownerId } }
     val folder = remember(folders, state.folderId) { folders.firstOrNull { it.id == state.folderId } }
     val visibleCategories = remember(categories, state.categoryId) {
@@ -258,38 +275,33 @@ private fun EditorContent(
     }
     val presets = remember(category, state.files.size) { labelPresets(category, state.files.size) }
 
+    val source = remember(folder, category) { prefixSource(folder, category) }
+    val prefixTarget = remember(folder, category) {
+        when {
+            folder != null -> PrefixTarget(PrefixKind.Folder, folder.name, folder.namePrefix)
+            category != null -> PrefixTarget(PrefixKind.Category, category.name, category.namePrefix)
+            else -> null
+        }
+    }
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.lg),
     ) {
-        OutlinedTextField(
-            value = state.title,
-            onValueChange = onTitleChange,
-            label = { Text("Title") },
-            placeholder = { if (state.autoTitle.isNotEmpty()) Text(state.autoTitle) },
-            singleLine = true,
-            supportingText = {
-                if (state.title.isBlank() && state.autoTitle.isNotEmpty()) {
-                    Text("Leave empty to name it automatically")
-                } else {
-                    Text("${state.title.length}/${EntryLimits.MAX_TITLE}")
-                }
-            },
-            isError = state.title.length > EntryLimits.MAX_TITLE,
-            modifier = Modifier.fillMaxWidth(),
+        FilesSection(
+            state = state,
+            scannerAvailable = scannerAvailable,
+            presets = presets,
+            onPickFiles = onPickFiles,
+            onScan = onScan,
+            onLabelChange = onLabelChange,
+            onMoveFile = onMoveFile,
+            onRemoveFile = onRemoveFile,
+            loadThumbnail = loadThumbnail,
         )
-        SelectField(
-            label = "Owner",
-            options = persons,
-            selected = owner,
-            onSelected = { onOwnerChange(it.id) },
-            optionLabel = { it.name },
-            onCreateNew = { onCreate(CreateKind.Person) },
-            createNewLabel = "Add person...",
-            modifier = Modifier.fillMaxWidth(),
-        )
+
+        SectionLabel("Where it goes")
         CategoryChips(
             categories = visibleCategories,
             selectedId = state.categoryId,
@@ -302,9 +314,31 @@ private fun EditorContent(
             selected = folder,
             onSelected = { onFolderChange(it?.id) },
             optionLabel = { it?.name ?: NO_FOLDER },
+            optionSupporting = { f -> f?.namePrefix?.takeIf { it.isNotBlank() }?.let { "Prefix: $it" } },
             placeholder = NO_FOLDER,
             onCreateNew = { onCreate(CreateKind.Folder) },
             createNewLabel = "Add folder...",
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        SectionLabel("Name")
+        TitleSection(
+            state = state,
+            source = source,
+            onTitleChange = onTitleChange,
+            onUseAutomaticName = onUseAutomaticName,
+            onEditPrefix = { prefixDialog = true },
+        )
+
+        SectionLabel("Details")
+        SelectField(
+            label = "Owner",
+            options = persons,
+            selected = owner,
+            onSelected = { onOwnerChange(it.id) },
+            optionLabel = { it.name },
+            onCreateNew = { onCreate(CreateKind.Person) },
+            createNewLabel = "Add person...",
             modifier = Modifier.fillMaxWidth(),
         )
         DatePickerField(label = "Document date", epochDay = state.docDay, onEpochDayChange = onDocDayChange)
@@ -329,70 +363,19 @@ private fun EditorContent(
             supportingText = { Text("${state.note.length}/${EntryLimits.MAX_NOTE}") },
             modifier = Modifier.fillMaxWidth(),
         )
+    }
 
-        Text(
-            "Files (${state.files.size}/${EntryLimits.MAX_FILES})",
-            style = MaterialTheme.typography.titleMedium,
+    if (prefixDialog && prefixTarget != null) {
+        PrefixDialog(
+            target = prefixTarget,
+            onSave = { prefix ->
+                onSavePrefix(prefixTarget.kind, prefix)
+                prefixDialog = false
+            },
+            onDismiss = { prefixDialog = false },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            OutlinedButton(onClick = onPickFiles, enabled = !state.isImporting && !state.isSaving) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Text("Add files", modifier = Modifier.padding(start = spacing.sm))
-            }
-            if (scannerAvailable) {
-                OutlinedButton(onClick = onScan, enabled = !state.isImporting && !state.isSaving) {
-                    Text("Scan")
-                }
-            }
-            if (state.isImporting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(SpinnerSize).align(Alignment.CenterVertically),
-                    strokeWidth = SpinnerStroke,
-                )
-            }
-        }
-        Text(
-            "Tijori stores an encrypted copy. Originals stay where you picked them from, " +
-                "so delete them yourself if you no longer need an unprotected copy.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        state.files.forEachIndexed { index, file ->
-            androidx.compose.runtime.key(file.fileId) {
-                FileRow(
-                    file = file,
-                    index = index,
-                    isFirst = index == 0,
-                    isLast = index == state.files.lastIndex,
-                    enabled = !state.isSaving,
-                    presets = presets,
-                    onLabelChange = onLabelChange,
-                    onMove = onMoveFile,
-                    onRemove = onRemoveFile,
-                    loadThumbnail = loadThumbnail,
-                )
-            }
-        }
-
-        MessageText(message = state.message)
-
-        Button(onClick = onSave, enabled = state.canSave, modifier = Modifier.fillMaxWidth()) {
-            AnimatedContent(
-                targetState = state.isSaving,
-                transitionSpec = { TijoriMotion.fadeThrough() },
-                label = "saveContent",
-            ) { saving ->
-                if (saving) {
-                    CircularProgressIndicator(modifier = Modifier.size(SpinnerSize), strokeWidth = SpinnerStroke)
-                } else {
-                    Text("Save")
-                }
-            }
-        }
     }
 }
-
-
 
 @Composable
 private fun CategoryChips(
@@ -423,116 +406,6 @@ private fun CategoryChips(
                 leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
             )
         }
-    }
-}
-
-@Composable
-private fun FileRow(
-    file: EditorFile,
-    index: Int,
-    isFirst: Boolean,
-    isLast: Boolean,
-    enabled: Boolean,
-    presets: List<String>,
-    onLabelChange: (Int, String?) -> Unit,
-    onMove: (Int, Int) -> Unit,
-    onRemove: (Int) -> Unit,
-    loadThumbnail: suspend (String, String) -> android.graphics.Bitmap?,
-    modifier: Modifier = Modifier,
-) {
-    val spacing = TijoriTheme.spacing
-    OutlinedCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-        Column(modifier = Modifier.padding(spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
-                FileThumbnail(file = file, loadThumbnail = loadThumbnail)
-                Column(modifier = Modifier.weight(1f)) {
-                    OutlinedTextField(
-                        value = file.label.orEmpty(),
-                        onValueChange = { onLabelChange(index, it.take(FileLabels.MAX_LENGTH)) },
-                        label = { Text("Label") },
-                        singleLine = true,
-                        enabled = enabled,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        formatFileSize(file.sizeBytes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Column {
-                    IconButton(onClick = { onMove(index, -1) }, enabled = enabled && !isFirst) {
-                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move file up")
-                    }
-                    IconButton(onClick = { onMove(index, 1) }, enabled = enabled && !isLast) {
-                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move file down")
-                    }
-                }
-                IconButton(onClick = { onRemove(index) }, enabled = enabled) {
-                    Icon(Icons.Filled.Close, contentDescription = "Remove file")
-                }
-            }
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                presets.forEach { preset ->
-                    FilterChip(
-                        selected = file.label == preset,
-                        onClick = { onLabelChange(index, preset) },
-                        enabled = enabled,
-                        label = { Text(preset) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileThumbnail(
-    file: EditorFile,
-    loadThumbnail: suspend (String, String) -> android.graphics.Bitmap?,
-    modifier: Modifier = Modifier,
-) {
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file.fileId, loadThumbnail) {
-        value = loadThumbnail(file.fileId, file.mimeType)?.asImageBitmap()
-    }
-    Box(
-        modifier = modifier
-            .size(ThumbSize)
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        val image = bitmap
-        if (image != null) {
-            Image(
-                bitmap = image,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                Icons.Filled.Info,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MessageText(message: String?, modifier: Modifier = Modifier) {
-    AnimatedContent(
-        targetState = message,
-        modifier = modifier,
-        transitionSpec = { TijoriMotion.fadeThrough() },
-        contentKey = { it != null },
-        label = "editorMessage",
-    ) { text ->
-        if (text != null) Text(text, color = MaterialTheme.colorScheme.error)
     }
 }
 

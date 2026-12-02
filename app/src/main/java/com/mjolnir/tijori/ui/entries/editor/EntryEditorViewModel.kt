@@ -137,7 +137,7 @@ class EntryEditorViewModel @AssistedInject constructor(
                     cats.firstOrNull { it.id == categoryId }?.namePrefix,
                 )
                 DocumentNames.generate(prefix, docDay?.let(LocalDate::ofEpochDay) ?: LocalDate.now(), titles)
-            }.distinctUntilChanged().collect { auto -> _state.update { it.copy(autoTitle = auto) } }
+            }.distinctUntilChanged().collect { auto -> _state.update { applyAutoTitle(it, auto) } }
         }
     }
 
@@ -168,6 +168,7 @@ class EntryEditorViewModel @AssistedInject constructor(
             it.copy(
                 isLoading = false,
                 title = e.title,
+                titleEdited = true,
                 ownerId = e.ownerId,
                 categoryId = e.categoryId,
                 folderId = e.folderId,
@@ -181,10 +182,34 @@ class EntryEditorViewModel @AssistedInject constructor(
         }
     }
 
-    fun onTitleChange(value: String) = _state.update { it.copy(title = value, message = null) }
+    fun onTitleChange(value: String) = _state.update { it.copy(title = value, titleEdited = true, message = null) }
+    fun onUseAutomaticName() = _state.update { useAutomaticName(it) }
     fun onNoteChange(value: String) = _state.update { it.copy(note = value.take(EntryLimits.MAX_NOTE)) }
     fun onOwnerChange(id: String) = _state.update { it.copy(ownerId = id) }
     fun onCategoryChange(id: String) = _state.update { it.copy(categoryId = id) }
+    /** Sets the name prefix of the folder or category it comes from; the suggested name follows. */
+    fun savePrefix(kind: PrefixKind, prefix: String) {
+        val s = _state.value
+        viewModelScope.launch {
+            try {
+                when (kind) {
+                    PrefixKind.Folder -> folders.value.firstOrNull { it.id == s.folderId }?.let {
+                        folderRepository.update(it.id, it.name, prefix, it.reminderDay)
+                    }
+                    PrefixKind.Category -> categories.value.firstOrNull { it.id == s.categoryId }?.let {
+                        categoryRepository.update(
+                            it.id, it.name, it.iconKey, it.colorKey, it.keepsOne, it.groupByFolder, prefix,
+                        )
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(message = "Could not save the prefix") }
+            }
+        }
+    }
+
     fun onFolderChange(id: String?) = _state.update { it.copy(folderId = id) }
     fun onAmountChange(text: String) =
         _state.update { it.copy(amountText = text.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(AMOUNT_INPUT_MAX)) }

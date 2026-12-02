@@ -33,6 +33,8 @@ data class EntryEditorState(
     val isEditing: Boolean = false,
     val isLoading: Boolean = false,
     val title: String = "",
+    /** True once the user typed in the title (or it came from an existing entry): the generated name stops following. */
+    val titleEdited: Boolean = false,
     val ownerId: String? = null,
     val categoryId: String? = null,
     val folderId: String? = null,
@@ -91,6 +93,30 @@ fun validationMessage(error: EntryValidationError): String = when (error) {
 fun EditorFile.toDraftFile() = DraftFile(fileId, FileLabels.sanitize(label), mimeType, sizeBytes)
 
 /** First validation problem of the editor content, or null when it can be saved. */
+/**
+ * The state after the suggested name became [auto]. While the user has not edited the title it follows the
+ * suggestion (category, folder or date changed); once edited, only [EntryEditorState.autoTitle] moves.
+ */
+fun applyAutoTitle(state: EntryEditorState, auto: String): EntryEditorState =
+    state.copy(autoTitle = auto, title = if (state.titleEdited) state.title else auto)
+
+/** "Use automatic name": the title is the suggestion again and follows it from now on. */
+fun useAutomaticName(state: EntryEditorState): EntryEditorState =
+    state.copy(title = state.autoTitle, titleEdited = false)
+
+enum class PrefixKind { Folder, Category }
+
+/** Where the applied name prefix comes from. */
+data class PrefixSource(val kind: PrefixKind, val name: String, val prefix: String)
+
+/** The prefix in force: the folder's when it has one, else the category's, else null. */
+fun prefixSource(folder: Folder?, category: Category?): PrefixSource? = when {
+    folder != null && folder.namePrefix.isNotBlank() -> PrefixSource(PrefixKind.Folder, folder.name, folder.namePrefix)
+    category != null && category.namePrefix.isNotBlank() ->
+        PrefixSource(PrefixKind.Category, category.name, category.namePrefix)
+    else -> null
+}
+
 /** The title that will be saved: what was typed, else the generated name. */
 fun effectiveTitle(state: EntryEditorState): String = state.title.trim().ifEmpty { state.autoTitle }
 

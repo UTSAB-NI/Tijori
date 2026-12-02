@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.ui.entries.shared
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -7,6 +8,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ fun <T> SelectField(
     enabled: Boolean = true,
     createNewLabel: String = "Create new...",
     onCreateNew: (() -> Unit)? = null,
+    optionSupporting: ((T) -> String?)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
@@ -56,7 +59,22 @@ fun <T> SelectField(
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(optionLabel(option)) },
+                    text = {
+                        val supporting = optionSupporting?.invoke(option)
+                        if (supporting.isNullOrBlank()) {
+                            Text(optionLabel(option))
+                        } else {
+                            Column {
+                                Text(optionLabel(option))
+                                Text(
+                                    supporting,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    },
                     onClick = {
                         onSelected(option)
                         expanded = false
