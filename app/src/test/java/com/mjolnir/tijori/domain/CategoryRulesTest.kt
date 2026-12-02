@@ -21,4 +21,19 @@ class CategoryRulesTest {
         assertFalse(CategoryRules.canDelete(c, 3))
         assertEquals(DeleteCategoryResult.HasEntries(3), CategoryRules.deletion(c, 3))
     }
+
+    @Test fun visibleReorderKeepsHiddenSlots() {
+        val all = listOf("a", "h", "b", "c")
+        assertEquals(listOf("c", "h", "a", "b"), CategoryRules.applyVisibleOrder(all, listOf("c", "a", "b")))
+    }
+
+    @Test fun unchangedOrderIsReturnedAsIs() {
+        val all = listOf("a", "b")
+        assertEquals(all, CategoryRules.applyVisibleOrder(all, listOf("a", "b")))
+    }
+
+    @Test fun unknownOrDuplicateIdsAreIgnored() {
+        val all = listOf("a", "b", "c")
+        assertEquals(listOf("b", "a", "c"), CategoryRules.applyVisibleOrder(all, listOf("b", "x", "a", "b")))
+    }
 }

@@ -150,3 +150,19 @@ class HomePeopleLogicTest {
         assertEquals("Good evening", greetingFor(2))
     }
 }
+
+class MovedOrderTest {
+    private val ids = listOf("a", "b", "c")
+
+    @Test fun movesLaterAndEarlier() {
+        assertEquals(listOf("b", "a", "c"), movedOrder(ids, "a", 1))
+        assertEquals(listOf("a", "c", "b"), movedOrder(ids, "c", -1))
+    }
+
+    @Test fun edgesAndUnknownGiveNull() {
+        assertNull(movedOrder(ids, "a", -1))
+        assertNull(movedOrder(ids, "c", 1))
+        assertNull(movedOrder(ids, "zzz", 1))
+        assertNull(movedOrder(ids, "a", 0))
+    }
+}

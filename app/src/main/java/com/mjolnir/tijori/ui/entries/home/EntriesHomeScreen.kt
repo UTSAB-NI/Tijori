@@ -25,11 +25,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -44,13 +45,13 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalTime
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mjolnir.tijori.ui.components.CompactSearchField
 import com.mjolnir.tijori.ui.components.IconChip
 import com.mjolnir.tijori.ui.components.SectionLabel
 import com.mjolnir.tijori.ui.components.StatusMessage
@@ -84,8 +86,6 @@ import com.mjolnir.tijori.ui.motion.FabSharedKey
 import com.mjolnir.tijori.ui.motion.TijoriMotion
 import com.mjolnir.tijori.ui.motion.documentSharedBounds
 import com.mjolnir.tijori.ui.theme.TijoriTheme
-
-private val MinTileWidth = 160.dp
 
 /** What fills the body under the search header. Each variant carries its own data so an exiting one keeps it. */
 @Immutable
@@ -124,6 +124,7 @@ fun EntriesHomeScreen(
     // 0 = by category, 1 = by person; survives rotation and process death.
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val byPerson = mode == 1
+    var reordering by rememberSaveable { mutableStateOf(false) }
     val fabExpanded by remember { derivedStateOf { gridState.firstVisibleItemIndex == 0 } }
     val body = remember(state) {
         val tiles = state.tiles
@@ -163,47 +164,27 @@ fun EntriesHomeScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 modifier = Modifier
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                    .padding(start = spacing.lg, end = spacing.sm, top = spacing.md),
+                    .padding(start = spacing.lg, end = spacing.sm),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    val greeting = remember { greetingFor(LocalTime.now().hour) }
-                    Text(
-                        greeting,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text("Tijori", style = MaterialTheme.typography.headlineMedium)
-                }
+                IconChip(
+                    Icons.Filled.Lock,
+                    container = MaterialTheme.colorScheme.primaryContainer,
+                    content = MaterialTheme.colorScheme.primary,
+                    size = 32.dp,
+                )
+                Text("Tijori", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 IconButton(onClick = onSettingsClick) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings")
                 }
             }
-            TextField(
+            CompactSearchField(
                 value = state.query,
                 onValueChange = viewModel::onQueryChange,
-                placeholder = { Text("Search title, person, category, note") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (state.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) {
-                            Icon(Icons.Filled.Clear, contentDescription = "Clear search")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                    disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.lg, vertical = spacing.md),
+                hint = "Search documents",
+                modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.sm),
             )
 
             AnimatedContent(
@@ -245,6 +226,9 @@ fun EntriesHomeScreen(
                         gridState = gridState,
                         byPerson = byPerson,
                         onModeChange = { mode = if (it) 1 else 0 },
+                        reordering = reordering && !byPerson,
+                        onReorderingChange = { reordering = it },
+                        onMoveCategory = viewModel::moveCategory,
                         onEntryClick = onEntryClick,
                         onCategoryClick = onCategoryClick,
                         onPersonClick = onPersonClick,
@@ -294,15 +278,21 @@ private fun BrowseGrid(
     gridState: LazyGridState,
     byPerson: Boolean,
     onModeChange: (Boolean) -> Unit,
+    reordering: Boolean,
+    onReorderingChange: (Boolean) -> Unit,
+    onMoveCategory: (id: String, delta: Int) -> Unit,
     onEntryClick: (String) -> Unit,
     onCategoryClick: (String) -> Unit,
     onPersonClick: (String) -> Unit,
 ) {
     val spacing = TijoriTheme.spacing
+    // Only categories and people that hold documents get a card; the empty ones are managed in Settings.
+    val tiles = remember(body.tiles) { body.tiles.filter { it.count > 0 } }
+    val people = remember(body.people) { body.people.filter { it.count > 0 } }
     // Tiles scroll under the gesture bar; the last row clears the FAB, and a trailing spacer
     // (inset read in layout, not composition) clears the gesture bar and the IME.
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(MinTileWidth),
+        columns = GridCells.Fixed(2),
         state = gridState,
         contentPadding = PaddingValues(
             start = spacing.lg,
@@ -328,11 +318,16 @@ private fun BrowseGrid(
             }
         }
         item(key = "mode-toggle", span = { GridItemSpan(maxLineSpan) }, contentType = "toggle") {
-            ModeToggle(byPerson = byPerson, onModeChange = onModeChange)
+            ModeToggle(
+                byPerson = byPerson,
+                onModeChange = onModeChange,
+                reordering = reordering,
+                onReorderingChange = onReorderingChange,
+            )
         }
         if (byPerson) {
             items(
-                body.people,
+                people,
                 key = { "person-${it.id}" },
                 span = { GridItemSpan(maxLineSpan) },
                 contentType = { "person" },
@@ -349,11 +344,17 @@ private fun BrowseGrid(
                 )
             }
         } else {
-            items(body.tiles, key = { "tile-${it.id}" }, contentType = { "tile" }) { tile ->
+            itemsIndexed(tiles, key = { _, t -> "tile-${t.id}" }, contentType = { _, _ -> "tile" }) { index, tile ->
                 val onClick = remember(tile.id, onCategoryClick) { { onCategoryClick(tile.id) } }
+                val onMove = remember(tile.id, onMoveCategory) { { delta: Int -> onMoveCategory(tile.id, delta) } }
                 CategoryTileCard(
                     tile = tile,
                     onClick = onClick,
+                    reorder = if (reordering) {
+                        TileReorder(canEarlier = index > 0, canLater = index < tiles.lastIndex, onMove = onMove)
+                    } else {
+                        null
+                    },
                     modifier = Modifier.animateItem(
                         fadeInSpec = TijoriMotion.effects(),
                         placementSpec = TijoriMotion.spatial(),
@@ -389,6 +390,8 @@ private fun VaultHero(summary: VaultSummary, modifier: Modifier = Modifier) {
     ) {
         IconChip(Icons.Filled.Lock, container = scheme.primary, content = scheme.onPrimary, size = 48.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            val greeting = remember { greetingFor(LocalTime.now().hour) }
+            Text(greeting.uppercase(), style = MaterialTheme.typography.labelSmall, color = scheme.onPrimaryContainer)
             Text("Vault secured", style = MaterialTheme.typography.titleLarge, color = scheme.onPrimaryContainer)
             Text(
                 "${countLabel(summary.documents, "document")} \u00B7 ${peopleLabel(summary.people)}",
@@ -403,10 +406,22 @@ private fun VaultHero(summary: VaultSummary, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ModeToggle(byPerson: Boolean, onModeChange: (Boolean) -> Unit) {
+private fun ModeToggle(
+    byPerson: Boolean,
+    onModeChange: (Boolean) -> Unit,
+    reordering: Boolean,
+    onReorderingChange: (Boolean) -> Unit,
+) {
     val spacing = TijoriTheme.spacing
-    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-        SectionLabel(if (byPerson) "People" else "Categories")
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel(if (byPerson) "People" else "Categories", modifier = Modifier.weight(1f))
+            if (!byPerson) {
+                TextButton(onClick = { onReorderingChange(!reordering) }) {
+                    Text(if (reordering) "Done" else "Reorder")
+                }
+            }
+        }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             SegmentedButton(
                 selected = !byPerson,
@@ -441,12 +456,21 @@ private fun Strip(
     }
 }
 
+/** Move controls shown on a tile while Home is in reorder mode. */
+@Immutable
+private class TileReorder(val canEarlier: Boolean, val canLater: Boolean, val onMove: (Int) -> Unit)
+
 @Composable
-private fun CategoryTileCard(tile: CategoryTile, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun CategoryTileCard(
+    tile: CategoryTile,
+    onClick: () -> Unit,
+    reorder: TileReorder?,
+    modifier: Modifier = Modifier,
+) {
     val spacing = TijoriTheme.spacing
     val colors = categoryColors(tile.colorKey)
     VaultCard(
-        onClick = onClick,
+        onClick = if (reorder == null) onClick else null,
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
     ) {
         Column(
@@ -463,6 +487,16 @@ private fun CategoryTileCard(tile: CategoryTile, onClick: () -> Unit, modifier: 
             )
             if (tile.expiringCount > 0) {
                 ExpiryBadge(text = "${tile.expiringCount} expiring soon", tone = ExpiryTone.Soon)
+            }
+            if (reorder != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    IconButton(onClick = { reorder.onMove(-1) }, enabled = reorder.canEarlier) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Move ${tile.name} earlier")
+                    }
+                    IconButton(onClick = { reorder.onMove(1) }, enabled = reorder.canLater) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Move ${tile.name} later")
+                    }
+                }
             }
         }
     }

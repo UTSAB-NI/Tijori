@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -53,7 +54,7 @@ data class EntriesHomeUiState(
 @HiltViewModel
 class EntriesHomeViewModel @Inject constructor(
     private val repository: EntryRepository,
-    categoryRepository: CategoryRepository,
+    private val categoryRepository: CategoryRepository,
     personRepository: PersonRepository,
 ) : ViewModel() {
 
@@ -102,6 +103,13 @@ class EntriesHomeViewModel @Inject constructor(
     }
 
     fun onQueryChange(value: String) = query.update { value }
+
+    /** Moves the visible category [id] one place earlier ([delta] -1) or later (+1); a no-op at the ends. */
+    fun moveCategory(id: String, delta: Int) {
+        val visible = uiState.value.tiles?.filter { it.count > 0 }?.map { it.id } ?: return
+        val order = movedOrder(visible, id, delta) ?: return
+        viewModelScope.launch { categoryRepository.reorderVisible(order) }
+    }
 
     private companion object {
         const val QUERY_DEBOUNCE_MS = 300L

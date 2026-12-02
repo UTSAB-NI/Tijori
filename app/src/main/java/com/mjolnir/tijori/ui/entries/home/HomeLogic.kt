@@ -90,3 +90,11 @@ fun greetingFor(hour: Int): String = when (hour) {
 
 /** "1 person" / "3 people". */
 fun peopleLabel(count: Int): String = if (count == 1) "1 person" else "$count people"
+
+/** [ids] with [id] moved by [delta] places, or null when [id] is absent or the move leaves the list. */
+fun movedOrder(ids: List<String>, id: String, delta: Int): List<String>? {
+    val from = ids.indexOf(id)
+    val to = from + delta
+    if (from < 0 || to !in ids.indices || delta == 0) return null
+    return ids.toMutableList().apply { add(to, removeAt(from)) }
+}

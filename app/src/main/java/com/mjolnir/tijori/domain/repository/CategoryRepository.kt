@@ -12,6 +12,9 @@ interface CategoryRepository {
     suspend fun restore(category: Category): Boolean
     suspend fun update(id: String, name: String, iconKey: String, colorKey: String, keepsOne: Boolean)
     suspend fun setHidden(id: String, hidden: Boolean)
+
+    /** Puts the visible categories [visibleOrder] in that order; hidden ones keep their slots. */
+    suspend fun reorderVisible(visibleOrder: List<String>)
     suspend fun delete(id: String): DeleteCategoryResult
     suspend fun moveAllAndDelete(id: String, toCategoryId: String)
 }

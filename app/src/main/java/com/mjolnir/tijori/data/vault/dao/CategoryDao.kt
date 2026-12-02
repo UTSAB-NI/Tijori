@@ -29,6 +29,9 @@ interface CategoryDao {
     @Query("UPDATE categories SET hidden = :hidden WHERE id = :id")
     suspend fun setHidden(id: String, hidden: Boolean)
 
+    @Query("UPDATE categories SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setSortOrder(id: String, sortOrder: Int)
+
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun delete(id: String)
 

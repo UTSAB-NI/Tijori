@@ -91,6 +91,16 @@ class CategoryRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun reorderVisible(visibleOrder: List<String>) {
+        db.withTransaction {
+            val all = categoryDao.getAll().map { it.id }
+            val result = CategoryRules.applyVisibleOrder(all, visibleOrder)
+            if (result == all) return@withTransaction
+            result.forEachIndexed { index, id -> categoryDao.setSortOrder(id, index) }
+            dirty.markDirty()
+        }
+    }
+
     override suspend fun delete(id: String): DeleteCategoryResult = db.withTransaction {
         val category = categoryDao.getById(id)?.toDomain() ?: return@withTransaction DeleteCategoryResult.Deleted
         if (category.isFallback) return@withTransaction DeleteCategoryResult.Protected
