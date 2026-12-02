@@ -1,5 +1,8 @@
 package com.mjolnir.tijori.ui.entries.detail
 
+import com.mjolnir.tijori.ui.components.ArchiveIcon
+import com.mjolnir.tijori.ui.components.PdfIcon
+import com.mjolnir.tijori.ui.components.UnarchiveIcon
 import com.mjolnir.tijori.ui.entries.shared.expiryLabel
 import com.mjolnir.tijori.domain.rules.DocumentNames
 import androidx.core.view.WindowCompat
@@ -312,11 +315,15 @@ private fun DetailActions(
             )
             DropdownMenuItem(
                 text = { Text("Export as one PDF") },
+                leadingIcon = { Icon(PdfIcon, contentDescription = null) },
                 enabled = exportEnabled,
                 onClick = { menuOpen = false; onExport() },
             )
             DropdownMenuItem(
                 text = { Text(if (entry.archived) "Unarchive" else "Archive") },
+                leadingIcon = {
+                    Icon(if (entry.archived) UnarchiveIcon else ArchiveIcon, contentDescription = null)
+                },
                 onClick = { menuOpen = false; onArchive() },
             )
             DropdownMenuItem(
