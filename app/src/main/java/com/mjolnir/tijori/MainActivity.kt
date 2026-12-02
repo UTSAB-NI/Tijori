@@ -1,5 +1,13 @@
 package com.mjolnir.tijori
 
+import com.mjolnir.tijori.ui.theme.ThemeMode
+import com.mjolnir.tijori.ui.theme.AppearancePrefs
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.activity.SystemBarStyle
+import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -22,6 +30,7 @@ import javax.inject.Inject
 class MainActivity : FragmentActivity() {
 
     @Inject lateinit var securityPrefs: SecurityPrefs
+    @Inject lateinit var appearance: AppearancePrefs
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen() // must be before super.onCreate
@@ -38,7 +47,20 @@ class MainActivity : FragmentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            TijoriTheme { AppRoot() }
+            val mode by appearance.themeMode.collectAsStateWithLifecycle()
+            val accent by appearance.accent.collectAsStateWithLifecycle()
+            val dark = when (mode) {
+                ThemeMode.System -> isSystemInDarkTheme()
+                ThemeMode.Light -> false
+                ThemeMode.Dark, ThemeMode.Black -> true
+            }
+            // System bar icons must follow the chosen theme, not the phone's, when they differ.
+            DisposableEffect(dark) {
+                val bar = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
+                onDispose {}
+            }
+            TijoriTheme(themeMode = mode, accent = accent) { AppRoot() }
         }
     }
 }

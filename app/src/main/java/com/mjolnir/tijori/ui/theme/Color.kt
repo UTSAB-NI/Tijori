@@ -85,3 +85,80 @@ internal val TijoriDarkColors: ColorScheme = darkColorScheme(
     surfaceContainerHigh = Color(0xFF1E2026),
     surfaceContainerHighest = Color(0xFF262830),
 )
+
+/** Accent colour roles for one brightness. */
+private class AccentRoles(
+    val primary: Color,
+    val onPrimary: Color,
+    val container: Color,
+    val onContainer: Color,
+)
+
+private fun accentRoles(accent: Accent, dark: Boolean): AccentRoles = when (accent) {
+    Accent.Gold -> if (dark) {
+        AccentRoles(Color(0xFFE3C27D), Color(0xFF3A2A00), Color(0xFF3B2F14), Color(0xFFF6DFA8))
+    } else {
+        AccentRoles(Color(0xFF7A5A12), Color(0xFFFFFFFF), Color(0xFFF4E3B8), Color(0xFF2B1E00))
+    }
+    Accent.Teal -> if (dark) {
+        AccentRoles(Color(0xFF7FD4C8), Color(0xFF00382F), Color(0xFF123F3A), Color(0xFFBFEDE6))
+    } else {
+        AccentRoles(Color(0xFF0E6B63), Color(0xFFFFFFFF), Color(0xFFBFEDE6), Color(0xFF00201C))
+    }
+    Accent.Rose -> if (dark) {
+        AccentRoles(Color(0xFFFFB0C2), Color(0xFF5E1130), Color(0xFF481E2D), Color(0xFFFFD9E0))
+    } else {
+        AccentRoles(Color(0xFFA33A55), Color(0xFFFFFFFF), Color(0xFFFFD9E0), Color(0xFF3F0017))
+    }
+    Accent.Blue -> if (dark) {
+        AccentRoles(Color(0xFFAAC7FF), Color(0xFF0A305F), Color(0xFF1C3358), Color(0xFFD7E3FF))
+    } else {
+        AccentRoles(Color(0xFF2F5FA7), Color(0xFFFFFFFF), Color(0xFFD7E3FF), Color(0xFF001B3E))
+    }
+    Accent.Green -> if (dark) {
+        AccentRoles(Color(0xFF9CD6A3), Color(0xFF00391A), Color(0xFF1B3D26), Color(0xFFB8F2BE))
+    } else {
+        AccentRoles(Color(0xFF2E6B3A), Color(0xFFFFFFFF), Color(0xFFB8F2BE), Color(0xFF00210B))
+    }
+    Accent.Violet -> if (dark) {
+        AccentRoles(Color(0xFFD0BCFF), Color(0xFF381E72), Color(0xFF3A2F5C), Color(0xFFE8DDFF))
+    } else {
+        AccentRoles(Color(0xFF6A4FA3), Color(0xFFFFFFFF), Color(0xFFE8DDFF), Color(0xFF22005D))
+    }
+}
+
+/**
+ * The colour scheme for an [accent] in light, dark, or true-black ([black], which implies dark) form. Only the
+ * primary family changes with the accent; neutrals stay, and the true-black variant swaps the dark neutrals for black.
+ */
+internal fun tijoriColorScheme(accent: Accent, dark: Boolean, black: Boolean = false): ColorScheme {
+    val useDark = dark || black
+    val base = if (useDark) TijoriDarkColors else TijoriLightColors
+    val a = accentRoles(accent, useDark)
+    val themed = base.copy(
+        primary = a.primary,
+        onPrimary = a.onPrimary,
+        primaryContainer = a.container,
+        onPrimaryContainer = a.onContainer,
+        surfaceTint = a.primary,
+        inversePrimary = accentRoles(accent, !useDark).primary,
+    )
+    return if (black) {
+        themed.copy(
+            background = Color(0xFF000000),
+            surface = Color(0xFF000000),
+            surfaceDim = Color(0xFF000000),
+            surfaceContainerLowest = Color(0xFF000000),
+            surfaceContainerLow = Color(0xFF0B0B0D),
+            surfaceContainer = Color(0xFF111114),
+            surfaceContainerHigh = Color(0xFF18181C),
+            surfaceContainerHighest = Color(0xFF202026),
+            outlineVariant = Color(0xFF2A2A30),
+        )
+    } else {
+        themed
+    }
+}
+
+/** The colour shown for [accent] in pickers. */
+internal fun accentSwatch(accent: Accent): Color = accentRoles(accent, dark = false).primary

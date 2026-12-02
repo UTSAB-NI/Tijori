@@ -87,6 +87,7 @@ import com.mjolnir.tijori.ui.entries.shared.fabClearance
 import com.mjolnir.tijori.ui.motion.FabSharedKey
 import com.mjolnir.tijori.ui.motion.TijoriMotion
 import com.mjolnir.tijori.ui.motion.documentSharedBounds
+import com.mjolnir.tijori.ui.theme.HomeSection
 import com.mjolnir.tijori.ui.theme.TijoriTheme
 
 /** What fills the body under the search header. Each variant carries its own data so an exiting one keeps it. */
@@ -121,6 +122,7 @@ fun EntriesHomeScreen(
     viewModel: EntriesHomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val sections by viewModel.sections.collectAsStateWithLifecycle()
     val spacing = TijoriTheme.spacing
     val gridState = rememberLazyGridState()
     // 0 = by category, 1 = by person; survives rotation and process death.
@@ -225,6 +227,7 @@ fun EntriesHomeScreen(
                     is HomeBody.Search -> SearchResults(rows = target.results, onEntryClick = onEntryClick)
                     is HomeBody.Browse -> BrowseGrid(
                         body = target,
+                        sections = sections,
                         gridState = gridState,
                         byPerson = byPerson,
                         onModeChange = { mode = if (it) 1 else 0 },
@@ -277,6 +280,7 @@ private fun SearchResults(rows: List<EntryRowUi>, onEntryClick: (String) -> Unit
 @Composable
 private fun BrowseGrid(
     body: HomeBody.Browse,
+    sections: List<HomeSection>,
     gridState: LazyGridState,
     byPerson: Boolean,
     onModeChange: (Boolean) -> Unit,
@@ -308,22 +312,26 @@ private fun BrowseGrid(
         verticalArrangement = Arrangement.spacedBy(spacing.md),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "hero", span = { GridItemSpan(maxLineSpan) }, contentType = "hero") {
-            VaultHero(body.summary)
-        }
-        if (body.pinned.isNotEmpty()) {
-            item(key = "pinned-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
-                Strip(title = "Pinned", rows = body.pinned, keyPrefix = "pinned", onEntryClick = onEntryClick)
-            }
-        }
-        if (expired.isNotEmpty()) {
-            item(key = "expired-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
-                Strip(title = "Expired", rows = expired, keyPrefix = "expired", onEntryClick = onEntryClick)
-            }
-        }
-        if (soon.isNotEmpty()) {
-            item(key = "expiring-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
-                Strip(title = "Expiring soon", rows = soon, keyPrefix = "expiring", onEntryClick = onEntryClick)
+        sections.forEach { section ->
+            when (section) {
+                HomeSection.Hero -> item(key = "hero", span = { GridItemSpan(maxLineSpan) }, contentType = "hero") {
+                    VaultHero(body.summary)
+                }
+                HomeSection.Pinned -> if (body.pinned.isNotEmpty()) {
+                    item(key = "pinned-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
+                        Strip(title = "Pinned", rows = body.pinned, keyPrefix = "pinned", onEntryClick = onEntryClick)
+                    }
+                }
+                HomeSection.Expired -> if (expired.isNotEmpty()) {
+                    item(key = "expired-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
+                        Strip(title = "Expired", rows = expired, keyPrefix = "expired", onEntryClick = onEntryClick)
+                    }
+                }
+                HomeSection.ExpiringSoon -> if (soon.isNotEmpty()) {
+                    item(key = "expiring-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
+                        Strip(title = "Expiring soon", rows = soon, keyPrefix = "expiring", onEntryClick = onEntryClick)
+                    }
+                }
             }
         }
         item(key = "mode-toggle", span = { GridItemSpan(maxLineSpan) }, contentType = "toggle") {

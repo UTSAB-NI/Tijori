@@ -7,6 +7,8 @@ import com.mjolnir.tijori.domain.model.EntryFilter
 import com.mjolnir.tijori.domain.repository.CategoryRepository
 import com.mjolnir.tijori.domain.repository.EntryRepository
 import com.mjolnir.tijori.domain.repository.PersonRepository
+import com.mjolnir.tijori.ui.theme.AppearancePrefs
+import com.mjolnir.tijori.ui.theme.HomeSection
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
 import com.mjolnir.tijori.ui.entries.shared.toRowUi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -56,7 +58,14 @@ class EntriesHomeViewModel @Inject constructor(
     private val repository: EntryRepository,
     private val categoryRepository: CategoryRepository,
     personRepository: PersonRepository,
+    appearance: AppearancePrefs,
 ) : ViewModel() {
+
+    /** The Home blocks to show, in the user's order. */
+    val sections: StateFlow<List<HomeSection>> = combine(appearance.homeOrder, appearance.homeHidden) { order, hidden ->
+        order.filter { it !in hidden }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeSection.DefaultOrder)
+
 
     private val query = MutableStateFlow("")
 

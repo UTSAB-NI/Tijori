@@ -57,4 +57,13 @@ class ColorContrastTest {
 
     @Test
     fun darkSchemeMeetsAa() = check("dark", TijoriDarkColors)
+
+    @Test
+    fun everyAccentInEveryModeMeetsAa() {
+        for (accent in Accent.entries) {
+            check("$accent light", tijoriColorScheme(accent, dark = false))
+            check("$accent dark", tijoriColorScheme(accent, dark = true))
+            check("$accent black", tijoriColorScheme(accent, dark = true, black = true))
+        }
+    }
 }

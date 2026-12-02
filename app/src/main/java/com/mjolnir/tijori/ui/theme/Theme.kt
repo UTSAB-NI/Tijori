@@ -19,19 +19,25 @@ object TijoriTheme {
 
 @Composable
 fun TijoriTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.System,
+    accent: Accent = Accent.Gold,
     // Off by default so the app keeps its own vault identity; Android 12+ can opt in.
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (themeMode) {
+        ThemeMode.System -> systemDark
+        ThemeMode.Light -> false
+        ThemeMode.Dark, ThemeMode.Black -> true
+    }
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
 
-        darkTheme -> TijoriDarkColors
-        else -> TijoriLightColors
+        else -> tijoriColorScheme(accent, dark = darkTheme, black = themeMode == ThemeMode.Black)
     }
 
     CompositionLocalProvider(LocalSpacing provides Spacing()) {

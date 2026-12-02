@@ -98,6 +98,9 @@ fun SettingsScreen(
             SettingsRow(headlineContent = { Text("Folders") }, onClick = onFoldersClick)
 
             HorizontalDivider()
+            AppearanceSection()
+
+            HorizontalDivider()
             SettingsSectionHeader("Account")
             SettingsRow(
                 headlineContent = { Text(account?.displayName ?: account?.email ?: "Not signed in") },
