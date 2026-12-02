@@ -85,7 +85,9 @@ interface EntryDao {
             "AND (:folderId IS NULL OR e.folderId = :folderId) " +
             "AND (:pattern = '' OR e.title LIKE :pattern ESCAPE '\\' " +
             "OR c.name LIKE :pattern ESCAPE '\\' OR p.name LIKE :pattern ESCAPE '\\' " +
-            "OR f.name LIKE :pattern ESCAPE '\\') " +
+            "OR f.name LIKE :pattern ESCAPE '\\' OR e.note LIKE :pattern ESCAPE '\\' " +
+            "OR EXISTS (SELECT 1 FROM entry_files sf WHERE sf.entryId = e.id " +
+            "AND sf.label LIKE :pattern ESCAPE '\\')) " +
             "ORDER BY e.updatedAt DESC, e.id",
     )
     fun observeSummaries(

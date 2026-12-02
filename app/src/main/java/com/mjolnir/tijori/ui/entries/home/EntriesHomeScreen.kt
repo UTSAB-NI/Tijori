@@ -1,6 +1,7 @@
 package com.mjolnir.tijori.ui.entries.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,36 +33,49 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.LocalTime
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mjolnir.tijori.ui.components.IconChip
+import com.mjolnir.tijori.ui.components.SectionLabel
 import com.mjolnir.tijori.ui.components.StatusMessage
+import com.mjolnir.tijori.ui.components.VaultCard
 import com.mjolnir.tijori.ui.entries.shared.CompactEntryChip
 import com.mjolnir.tijori.ui.entries.shared.EntryRow
 import com.mjolnir.tijori.ui.entries.shared.EntryRowStyle
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
 import com.mjolnir.tijori.ui.entries.shared.ExpiryBadge
 import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
+import com.mjolnir.tijori.ui.entries.shared.PersonAvatar
 import com.mjolnir.tijori.ui.entries.shared.categoryColors
 import com.mjolnir.tijori.ui.entries.shared.categoryIcon
 import com.mjolnir.tijori.ui.entries.shared.countLabel
@@ -80,8 +94,10 @@ private sealed interface HomeBody {
     data object EmptyVault : HomeBody
     data object NoResults : HomeBody
     data class Search(val results: List<EntryRowUi>) : HomeBody
-    data class Categories(
+    data class Browse(
         val tiles: List<CategoryTile>,
+        val people: List<PersonTile>,
+        val summary: VaultSummary,
         val pinned: List<EntryRowUi>,
         val expiringSoon: List<EntryRowUi>,
     ) : HomeBody
@@ -98,12 +114,16 @@ fun EntriesHomeScreen(
     onSettingsClick: () -> Unit,
     onEntryClick: (String) -> Unit,
     onCategoryClick: (String) -> Unit,
+    onPersonClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: EntriesHomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val spacing = TijoriTheme.spacing
     val gridState = rememberLazyGridState()
+    // 0 = by category, 1 = by person; survives rotation and process death.
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    val byPerson = mode == 1
     val fabExpanded by remember { derivedStateOf { gridState.firstVisibleItemIndex == 0 } }
     val body = remember(state) {
         val tiles = state.tiles
@@ -113,7 +133,7 @@ fun EntriesHomeScreen(
                 ?.let { if (it.isEmpty()) HomeBody.NoResults else HomeBody.Search(it) }
                 ?: HomeBody.Loading
             state.isVaultEmpty -> HomeBody.EmptyVault
-            else -> HomeBody.Categories(tiles, state.pinned, state.expiringSoon)
+            else -> HomeBody.Browse(tiles, state.people, vaultSummary(tiles, state.people), state.pinned, state.expiringSoon)
         }
     }
 
@@ -145,28 +165,46 @@ fun EntriesHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                    .padding(start = spacing.lg, end = spacing.sm, top = spacing.sm, bottom = spacing.sm),
+                    .padding(start = spacing.lg, end = spacing.sm, top = spacing.md),
             ) {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = viewModel::onQueryChange,
-                    placeholder = { Text("Search documents") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.query.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onQueryChange("") }) {
-                                Icon(Icons.Filled.Clear, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.extraLarge,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    val greeting = remember { greetingFor(LocalTime.now().hour) }
+                    Text(
+                        greeting,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text("Tijori", style = MaterialTheme.typography.headlineMedium)
+                }
                 IconButton(onClick = onSettingsClick) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings")
                 }
             }
+            TextField(
+                value = state.query,
+                onValueChange = viewModel::onQueryChange,
+                placeholder = { Text("Search title, person, category, note") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.onQueryChange("") }) {
+                            Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.lg, vertical = spacing.md),
+            )
 
             AnimatedContent(
                 targetState = body,
@@ -202,11 +240,14 @@ fun EntriesHomeScreen(
                         },
                     )
                     is HomeBody.Search -> SearchResults(rows = target.results, onEntryClick = onEntryClick)
-                    is HomeBody.Categories -> CategoryGrid(
+                    is HomeBody.Browse -> BrowseGrid(
                         body = target,
                         gridState = gridState,
+                        byPerson = byPerson,
+                        onModeChange = { mode = if (it) 1 else 0 },
                         onEntryClick = onEntryClick,
                         onCategoryClick = onCategoryClick,
+                        onPersonClick = onPersonClick,
                     )
                 }
             }
@@ -248,11 +289,14 @@ private fun SearchResults(rows: List<EntryRowUi>, onEntryClick: (String) -> Unit
 }
 
 @Composable
-private fun CategoryGrid(
-    body: HomeBody.Categories,
+private fun BrowseGrid(
+    body: HomeBody.Browse,
     gridState: LazyGridState,
+    byPerson: Boolean,
+    onModeChange: (Boolean) -> Unit,
     onEntryClick: (String) -> Unit,
     onCategoryClick: (String) -> Unit,
+    onPersonClick: (String) -> Unit,
 ) {
     val spacing = TijoriTheme.spacing
     // Tiles scroll under the gesture bar; the last row clears the FAB, and a trailing spacer
@@ -262,7 +306,7 @@ private fun CategoryGrid(
         state = gridState,
         contentPadding = PaddingValues(
             start = spacing.lg,
-            top = spacing.sm,
+            top = spacing.xs,
             end = spacing.lg,
             bottom = fabClearance(),
         ),
@@ -270,6 +314,9 @@ private fun CategoryGrid(
         verticalArrangement = Arrangement.spacedBy(spacing.md),
         modifier = Modifier.fillMaxSize(),
     ) {
+        item(key = "hero", span = { GridItemSpan(maxLineSpan) }, contentType = "hero") {
+            VaultHero(body.summary)
+        }
         if (body.pinned.isNotEmpty()) {
             item(key = "pinned-strip", span = { GridItemSpan(maxLineSpan) }, contentType = "strip") {
                 Strip(title = "Pinned", rows = body.pinned, keyPrefix = "pinned", onEntryClick = onEntryClick)
@@ -280,20 +327,97 @@ private fun CategoryGrid(
                 Strip(title = "Expiring soon", rows = body.expiringSoon, keyPrefix = "expiring", onEntryClick = onEntryClick)
             }
         }
-        items(body.tiles, key = { it.id }, contentType = { "tile" }) { tile ->
-            val onClick = remember(tile.id, onCategoryClick) { { onCategoryClick(tile.id) } }
-            CategoryTileCard(
-                tile = tile,
-                onClick = onClick,
-                modifier = Modifier.animateItem(
-                    fadeInSpec = TijoriMotion.effects(),
-                    placementSpec = TijoriMotion.spatial(),
-                    fadeOutSpec = TijoriMotion.effects(),
-                ),
-            )
+        item(key = "mode-toggle", span = { GridItemSpan(maxLineSpan) }, contentType = "toggle") {
+            ModeToggle(byPerson = byPerson, onModeChange = onModeChange)
+        }
+        if (byPerson) {
+            items(
+                body.people,
+                key = { "person-${it.id}" },
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = { "person" },
+            ) { person ->
+                val onClick = remember(person.id, onPersonClick) { { onPersonClick(person.id) } }
+                PersonCard(
+                    person = person,
+                    onClick = onClick,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = TijoriMotion.effects(),
+                        placementSpec = TijoriMotion.spatial(),
+                        fadeOutSpec = TijoriMotion.effects(),
+                    ),
+                )
+            }
+        } else {
+            items(body.tiles, key = { "tile-${it.id}" }, contentType = { "tile" }) { tile ->
+                val onClick = remember(tile.id, onCategoryClick) { { onCategoryClick(tile.id) } }
+                CategoryTileCard(
+                    tile = tile,
+                    onClick = onClick,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = TijoriMotion.effects(),
+                        placementSpec = TijoriMotion.spatial(),
+                        fadeOutSpec = TijoriMotion.effects(),
+                    ),
+                )
+            }
         }
         item(key = "bottom-inset", span = { GridItemSpan(maxLineSpan) }, contentType = "inset") {
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+        }
+    }
+}
+
+/** The hero card: a quiet gold-edged panel that says the vault is secured and how much is in it. */
+@Composable
+private fun VaultHero(summary: VaultSummary, modifier: Modifier = Modifier) {
+    val spacing = TijoriTheme.spacing
+    val scheme = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.extraLarge
+    val brush = remember(scheme.primaryContainer, scheme.surfaceContainerLow) {
+        Brush.linearGradient(listOf(scheme.primaryContainer, scheme.surfaceContainerLow))
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(brush)
+            .semantics(mergeDescendants = true) {}
+            .padding(spacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        IconChip(Icons.Filled.Lock, container = scheme.primary, content = scheme.onPrimary, size = 48.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            Text("Vault secured", style = MaterialTheme.typography.titleLarge, color = scheme.onPrimaryContainer)
+            Text(
+                "${countLabel(summary.documents, "document")} \u00B7 ${peopleLabel(summary.people)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onPrimaryContainer,
+            )
+            if (summary.expiring > 0) {
+                ExpiryBadge(text = "${summary.expiring} expiring soon", tone = ExpiryTone.Soon)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeToggle(byPerson: Boolean, onModeChange: (Boolean) -> Unit) {
+    val spacing = TijoriTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        SectionLabel(if (byPerson) "People" else "Categories")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !byPerson,
+                onClick = { onModeChange(false) },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            ) { Text("By category") }
+            SegmentedButton(
+                selected = byPerson,
+                onClick = { onModeChange(true) },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            ) { Text("By person") }
         }
     }
 }
@@ -307,7 +431,7 @@ private fun Strip(
 ) {
     val spacing = TijoriTheme.spacing
     Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        SectionLabel(title)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
             items(rows, key = { "$keyPrefix-${it.id}" }, contentType = { "chip" }) { row ->
                 val onClick = remember(row.id, onEntryClick) { { onEntryClick(row.id) } }
@@ -321,22 +445,58 @@ private fun Strip(
 private fun CategoryTileCard(tile: CategoryTile, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val spacing = TijoriTheme.spacing
     val colors = categoryColors(tile.colorKey)
-    Card(
+    VaultCard(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = colors.container, contentColor = colors.content),
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(spacing.lg),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            Icon(categoryIcon(tile.iconKey), contentDescription = null, modifier = Modifier.size(spacing.xl))
+            IconChip(categoryIcon(tile.iconKey), colors.container, colors.content)
+            Spacer(Modifier.size(spacing.xs))
             Text(tile.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(countLabel(tile.count, "document"), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                countLabel(tile.count, "document"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (tile.expiringCount > 0) {
                 ExpiryBadge(text = "${tile.expiringCount} expiring soon", tone = ExpiryTone.Soon)
             }
+        }
+    }
+}
+
+@Composable
+private fun PersonCard(person: PersonTile, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val spacing = TijoriTheme.spacing
+    VaultCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            PersonAvatar(person.name, size = 44.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    countLabel(person.count, "document"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (person.expiringCount > 0) {
+                    ExpiryBadge(text = "${person.expiringCount} expiring soon", tone = ExpiryTone.Soon)
+                }
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

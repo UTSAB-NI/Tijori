@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.mjolnir.tijori.domain.model.EntryFilter
 import com.mjolnir.tijori.domain.repository.CategoryRepository
 import com.mjolnir.tijori.domain.repository.EntryRepository
+import com.mjolnir.tijori.domain.repository.PersonRepository
 import com.mjolnir.tijori.ui.entries.shared.EntryRowUi
 import com.mjolnir.tijori.ui.entries.shared.toRowUi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,6 +37,7 @@ import javax.inject.Inject
 data class EntriesHomeUiState(
     val query: String = "",
     val tiles: List<CategoryTile>? = null,
+    val people: List<PersonTile> = emptyList(),
     val pinned: List<EntryRowUi> = emptyList(),
     val expiringSoon: List<EntryRowUi> = emptyList(),
     val searchResults: List<EntryRowUi>? = null,
@@ -52,6 +54,7 @@ data class EntriesHomeUiState(
 class EntriesHomeViewModel @Inject constructor(
     private val repository: EntryRepository,
     categoryRepository: CategoryRepository,
+    personRepository: PersonRepository,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -59,11 +62,14 @@ class EntriesHomeViewModel @Inject constructor(
     // Text updates the field instantly, but the DB is only queried after 300 ms of no typing.
     // flatMapLatest cancels the previous query when a new one starts.
     val uiState: StateFlow<EntriesHomeUiState> = run {
-        val tiles: Flow<List<CategoryTile>> = combine(
+        val browse: Flow<Pair<List<CategoryTile>, List<PersonTile>>> = combine(
             categoryRepository.observeAll(),
+            personRepository.observeAll(),
             repository.observeSummaries(EntryFilter(), LocalDate.now()),
-        ) { categories, entries -> categoryTiles(categories, entries, LocalDate.now()) }
-            .flowOn(Dispatchers.Default)
+        ) { categories, people, entries ->
+            val today = LocalDate.now()
+            categoryTiles(categories, entries, today) to personTiles(people, entries, today)
+        }.flowOn(Dispatchers.Default)
         val searchResults: Flow<List<EntryRowUi>?> = query
             .map { it.trim() }
             .debounce(QUERY_DEBOUNCE_MS)
@@ -83,8 +89,15 @@ class EntriesHomeViewModel @Inject constructor(
         val expiring = repository.observeExpiringSoon(LocalDate.now())
             .map { list -> list.map { it.toRowUi(LocalDate.now()) } }
             .flowOn(Dispatchers.Default)
-        combine(query, tiles, pinned, expiring, searchResults) { q, t, pin, exp, results ->
-            EntriesHomeUiState(query = q, tiles = t, pinned = pin, expiringSoon = exp, searchResults = results)
+        combine(query, browse, pinned, expiring, searchResults) { q, b, pin, exp, results ->
+            EntriesHomeUiState(
+                query = q,
+                tiles = b.first,
+                people = b.second,
+                pinned = pin,
+                expiringSoon = exp,
+                searchResults = results,
+            )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EntriesHomeUiState())
     }
 

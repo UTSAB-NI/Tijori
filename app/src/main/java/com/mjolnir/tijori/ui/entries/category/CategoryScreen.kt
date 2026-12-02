@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -44,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mjolnir.tijori.ui.components.BackNavigationIcon
 import com.mjolnir.tijori.ui.components.StatusMessage
 import com.mjolnir.tijori.ui.components.TijoriTopBar
+import com.mjolnir.tijori.ui.components.VaultCard
 import com.mjolnir.tijori.ui.entries.shared.ExpiryBadge
 import com.mjolnir.tijori.ui.entries.shared.ExpiryTone
 import com.mjolnir.tijori.ui.entries.shared.PersonAvatar
@@ -184,7 +184,7 @@ fun CategoryScreen(
 @Composable
 private fun OwnerRow(group: OwnerGroup, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val spacing = TijoriTheme.spacing
-    Card(
+    VaultCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},

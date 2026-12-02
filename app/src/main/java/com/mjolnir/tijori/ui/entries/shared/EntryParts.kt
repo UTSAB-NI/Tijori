@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mjolnir.tijori.ui.components.VaultCard
 import com.mjolnir.tijori.ui.theme.TijoriTheme
 
 /** Height of an extended FAB; lists keep this much (plus gaps) free at the bottom. */
@@ -76,7 +75,7 @@ fun EntryRow(
     modifier: Modifier = Modifier,
 ) {
     val spacing = TijoriTheme.spacing
-    Card(
+    VaultCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
@@ -144,7 +143,7 @@ fun EntryRow(
 @Composable
 fun CompactEntryChip(row: EntryRowUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val spacing = TijoriTheme.spacing
-    OutlinedCard(
+    VaultCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         modifier = modifier.widthIn(max = CompactChipMaxWidth).semantics(mergeDescendants = true) {},

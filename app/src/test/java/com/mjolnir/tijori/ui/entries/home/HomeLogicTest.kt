@@ -98,3 +98,55 @@ class HomeLogicTest {
         assertFalse(filled.isVaultEmpty)
     }
 }
+
+class HomePeopleLogicTest {
+    private val people = listOf(
+        com.mjolnir.tijori.ui.entries.person("dad", order = 1),
+        com.mjolnir.tijori.ui.entries.person("me", order = 0, isMe = true),
+    )
+
+    @Test
+    fun personTilesFollowSortOrderAndCountActiveEntries() {
+        val entries = listOf(
+            summary("1", ownerId = "dad"),
+            summary("2", ownerId = "me"),
+            summary("3", ownerId = "me", archived = true),
+            summary("4", ownerId = "me", expiry = TODAY.plusDays(5)),
+        )
+        val tiles = personTiles(people, entries, TODAY)
+        assertEquals(listOf("me", "dad"), tiles.map { it.id })
+        assertEquals(listOf(2, 1), tiles.map { it.count })
+        assertEquals(listOf(1, 0), tiles.map { it.expiringCount })
+    }
+
+    @Test
+    fun personWithoutDocumentsStillGetsATile() {
+        val tiles = personTiles(people, emptyList(), TODAY)
+        assertEquals(2, tiles.size)
+        assertTrue(tiles.all { it.count == 0 })
+    }
+
+    @Test
+    fun summaryTotalsTilesAndPeople() {
+        val tiles = categoryTiles(listOf(cat("a"), cat("c")), listOf(summary("1", categoryId = "a", expiry = TODAY), summary("2", categoryId = "c")), TODAY)
+        val s = vaultSummary(tiles, personTiles(people, emptyList(), TODAY))
+        assertEquals(VaultSummary(documents = 2, people = 2, expiring = 1), s)
+    }
+
+    @Test
+    fun peopleLabelPluralises() {
+        assertEquals("1 person", peopleLabel(1))
+        assertEquals("3 people", peopleLabel(3))
+        assertEquals("0 people", peopleLabel(0))
+    }
+
+    @Test
+    fun greetingByHour() {
+        assertEquals("Good morning", greetingFor(5))
+        assertEquals("Good morning", greetingFor(11))
+        assertEquals("Good afternoon", greetingFor(12))
+        assertEquals("Good afternoon", greetingFor(16))
+        assertEquals("Good evening", greetingFor(17))
+        assertEquals("Good evening", greetingFor(2))
+    }
+}

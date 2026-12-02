@@ -18,6 +18,10 @@ data class AddRoute(val categoryId: String? = null, val ownerId: String? = null)
 @Serializable
 data class CategoryRoute(val categoryId: String) : NavKey
 
+/** The category step of one person (Home's "People" view): which categories they have documents in. */
+@Serializable
+data class PersonRoute(val personId: String) : NavKey
+
 /** The documents of one owner in one category. */
 @Serializable
 data class OwnerRoute(val categoryId: String, val ownerId: String) : NavKey

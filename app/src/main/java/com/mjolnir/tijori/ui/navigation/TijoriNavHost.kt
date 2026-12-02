@@ -17,6 +17,7 @@ import com.mjolnir.tijori.ui.entries.editor.EditorPreset
 import com.mjolnir.tijori.ui.entries.editor.EntryEditorScreen
 import com.mjolnir.tijori.ui.entries.home.EntriesHomeScreen
 import com.mjolnir.tijori.ui.entries.owner.OwnerScreen
+import com.mjolnir.tijori.ui.entries.person.PersonScreen
 import com.mjolnir.tijori.ui.motion.LocalSharedTransitionScope
 import com.mjolnir.tijori.ui.motion.TijoriMotion
 import com.mjolnir.tijori.ui.organize.CategoriesScreen
@@ -67,6 +68,15 @@ fun TijoriNavHost(showAuthIntro: Boolean = false) {
                             onSettingsClick = { backStack.add(SettingsRoute) },
                             onEntryClick = { backStack.add(EntryDetailRoute(it)) },
                             onCategoryClick = { backStack.add(CategoryRoute(it)) },
+                            onPersonClick = { backStack.add(PersonRoute(it)) },
+                        )
+                    }
+                    entry<PersonRoute> { key ->
+                        PersonScreen(
+                            personId = key.personId,
+                            onBack = { backStack.removeLastOrNull() },
+                            onCategoryClick = { backStack.add(OwnerRoute(it, key.personId)) },
+                            onAddClick = { backStack.add(AddRoute(ownerId = key.personId)) },
                         )
                     }
                     entry<CategoryRoute> { key ->
