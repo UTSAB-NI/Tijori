@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.ui.entries.category
 
+import com.mjolnir.tijori.domain.rules.NameCheck
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -169,7 +170,13 @@ fun CategoryScreen(
         NameDialog(
             title = "New person",
             initialName = "",
-            validate = { raw -> validatePersonName(raw, state.people) },
+            // An existing name is allowed: that person is chosen instead of a new one being created.
+            validate = { raw ->
+                when (val check = validatePersonName(raw, state.people)) {
+                    NameCheck.Duplicate -> NameCheck.Valid(raw.trim())
+                    else -> check
+                }
+            },
             onSave = { name ->
                 showPersonDialog = false
                 // The person only appears in this list once they have a document, so go straight to adding one.

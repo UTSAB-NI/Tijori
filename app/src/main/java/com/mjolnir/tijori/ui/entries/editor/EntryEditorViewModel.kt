@@ -361,7 +361,16 @@ class EntryEditorViewModel @AssistedInject constructor(
             is NameCheck.Valid -> check.name
             NameCheck.Empty -> return "Enter a name"
             NameCheck.TooLong -> return "Use at most ${NameRules.MAX_LENGTH} characters"
-            NameCheck.Duplicate -> return "That name is already used"
+            NameCheck.Duplicate -> {
+                // The name exists already: choose that one instead of failing.
+                val wanted = raw.trim()
+                when (kind) {
+                    CreateKind.Person -> persons.value.firstOrNull { it.name.trim().equals(wanted, ignoreCase = true) }?.let { onOwnerChange(it.id) }
+                    CreateKind.Category -> categories.value.firstOrNull { it.name.trim().equals(wanted, ignoreCase = true) }?.let { onCategoryChange(it.id) }
+                    CreateKind.Folder -> folders.value.firstOrNull { it.name.trim().equals(wanted, ignoreCase = true) }?.let { onFolderChange(it.id) }
+                }
+                return null
+            }
         }
         viewModelScope.launch {
             try {

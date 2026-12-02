@@ -64,7 +64,9 @@ class CategoryViewModel @AssistedInject constructor(
 
     /** Creates a person and returns its id, or null when it could not be created. */
     suspend fun createPerson(name: String): String? = try {
-        personRepository.create(name.trim())?.id
+        // A person with that name already exists: use them instead of failing.
+        uiState.value.people.firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) }?.id
+            ?: personRepository.create(name.trim())?.id
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
