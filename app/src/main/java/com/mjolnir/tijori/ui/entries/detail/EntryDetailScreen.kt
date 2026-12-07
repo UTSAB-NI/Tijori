@@ -8,6 +8,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.pager.HorizontalPager
 import com.mjolnir.tijori.ui.components.ArchiveIcon
 import com.mjolnir.tijori.ui.components.CopyIcon
+import com.mjolnir.tijori.ui.components.DownloadIcon
 import com.mjolnir.tijori.ui.components.PdfIcon
 import com.mjolnir.tijori.ui.components.UnarchiveIcon
 import com.mjolnir.tijori.ui.entries.shared.expiryLabel
@@ -92,7 +93,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /** Which confirmation dialog is open; at most one at a time. */
-private enum class DetailDialog { ShareFile, ExportPdf, Delete }
+private enum class DetailDialog { ShareFile, DownloadFile, DownloadAll, DownloadPdf, Delete }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -164,7 +165,8 @@ fun EntryDetailScreen(
                         DetailActions(
                             detail = detail,
                             shareEnabled = canShareFile(true, viewer is ViewerState.Loading, fileCount),
-                            exportEnabled = canExportPdf(fileCount, exporting),
+                            downloads = downloadOptions(fileCount, detail.files.getOrNull(selectedIndex)?.mimeType == "application/pdf"),
+                            downloadEnabled = !exporting,
                             onShare = { dialog = DetailDialog.ShareFile },
                             onInfo = { showInfo = true },
                             onEdit = { onEdit(entryId) },
@@ -174,7 +176,7 @@ fun EntryDetailScreen(
                                 onAddAnother(e.categoryId, e.ownerId, e.folderId)
                             },
                             onArchive = viewModel::toggleArchived,
-                            onExport = { dialog = DetailDialog.ExportPdf },
+                            onDownload = { dialog = it },
                             onDelete = { dialog = DetailDialog.Delete },
                         )
                     }
@@ -215,11 +217,25 @@ fun EntryDetailScreen(
             onConfirm = { purpose -> dialog = null; viewModel.shareSelected(purpose) },
             onDismiss = { dialog = null },
         )
-        DetailDialog.ExportPdf -> ShareOptionsDialog(
-            title = "Export as one PDF",
-            confirmLabel = "Export",
-            extraNote = "The PDF contains every file of this entry.",
-            onConfirm = { purpose -> dialog = null; viewModel.exportPdf(purpose) },
+        DetailDialog.DownloadFile -> ShareOptionsDialog(
+            title = "Download this file",
+            confirmLabel = "Download",
+            extraNote = "It is saved to Downloads/Tijori.",
+            onConfirm = { purpose -> dialog = null; viewModel.shareSelected(purpose, download = true) },
+            onDismiss = { dialog = null },
+        )
+        DetailDialog.DownloadAll -> ShareOptionsDialog(
+            title = "Download all files",
+            confirmLabel = "Download",
+            extraNote = "Each file is saved separately to Downloads/Tijori.",
+            onConfirm = { purpose -> dialog = null; viewModel.downloadAll(purpose) },
+            onDismiss = { dialog = null },
+        )
+        DetailDialog.DownloadPdf -> ShareOptionsDialog(
+            title = "Download as one PDF",
+            confirmLabel = "Download",
+            extraNote = "The PDF contains every file of this entry and is saved to Downloads/Tijori.",
+            onConfirm = { purpose -> dialog = null; viewModel.exportPdf(purpose, download = true) },
             onDismiss = { dialog = null },
         )
         DetailDialog.Delete -> ConfirmDialog(
@@ -281,14 +297,15 @@ private fun ViewerTopBar(
 private fun DetailActions(
     detail: EntryDetail,
     shareEnabled: Boolean,
-    exportEnabled: Boolean,
+    downloads: DownloadOptions,
+    downloadEnabled: Boolean,
     onShare: () -> Unit,
     onInfo: () -> Unit,
     onEdit: () -> Unit,
     onPin: () -> Unit,
     onAddAnother: () -> Unit,
     onArchive: () -> Unit,
-    onExport: () -> Unit,
+    onDownload: (DetailDialog) -> Unit,
     onDelete: () -> Unit,
 ) {
     val entry = detail.summary.entry
@@ -317,12 +334,30 @@ private fun DetailActions(
                 leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
                 onClick = { menuOpen = false; onPin() },
             )
-            DropdownMenuItem(
-                text = { Text("Export as one PDF") },
-                leadingIcon = { Icon(PdfIcon, contentDescription = null) },
-                enabled = exportEnabled,
-                onClick = { menuOpen = false; onExport() },
-            )
+            if (downloads.file) {
+                DropdownMenuItem(
+                    text = { Text(if (downloads.asPdf) "Download image" else "Download PDF") },
+                    leadingIcon = { Icon(DownloadIcon, contentDescription = null) },
+                    enabled = downloadEnabled,
+                    onClick = { menuOpen = false; onDownload(DetailDialog.DownloadFile) },
+                )
+            }
+            if (downloads.all) {
+                DropdownMenuItem(
+                    text = { Text("Download all files") },
+                    leadingIcon = { Icon(DownloadIcon, contentDescription = null) },
+                    enabled = downloadEnabled,
+                    onClick = { menuOpen = false; onDownload(DetailDialog.DownloadAll) },
+                )
+            }
+            if (downloads.asPdf) {
+                DropdownMenuItem(
+                    text = { Text("Download as PDF") },
+                    leadingIcon = { Icon(PdfIcon, contentDescription = null) },
+                    enabled = downloadEnabled,
+                    onClick = { menuOpen = false; onDownload(DetailDialog.DownloadPdf) },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(if (entry.archived) "Unarchive" else "Archive") },
                 leadingIcon = {

@@ -52,3 +52,8 @@ val CopyIcon: ImageVector by lazy {
             "L21,7c0,-1.1 -0.9,-2 -2,-2zM19,21L8,21L8,7h11v14z",
     )
 }
+
+/** "Download" (arrow into a tray). */
+val DownloadIcon: ImageVector by lazy {
+    glyph("Filled.Download", "M5,20h14v-2H5V20zM19,9h-4V3H9v6H5l7,7L19,9z")
+}

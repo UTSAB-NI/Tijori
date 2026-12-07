@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mjolnir.tijori.data.export.DownloadSaver
 import com.mjolnir.tijori.data.export.PdfExporter
 import com.mjolnir.tijori.domain.model.Entry
 import com.mjolnir.tijori.domain.model.EntryDetail
@@ -98,6 +99,12 @@ fun clampSelectedIndex(index: Int, fileCount: Int): Int =
 fun canShareFile(entryLoaded: Boolean, viewerLoading: Boolean, fileCount: Int): Boolean =
     entryLoaded && !viewerLoading && fileCount > 0
 
+/** Which download items the menu offers; "one PDF" is redundant for a single PDF file. */
+data class DownloadOptions(val file: Boolean, val all: Boolean, val asPdf: Boolean)
+
+fun downloadOptions(fileCount: Int, selectedIsPdf: Boolean): DownloadOptions =
+    DownloadOptions(file = fileCount >= 1, all = fileCount > 1, asPdf = fileCount > 1 || (fileCount == 1 && !selectedIsPdf))
+
 /** Exporting needs at least one file and no export already running. */
 fun canExportPdf(fileCount: Int, exporting: Boolean): Boolean = fileCount >= 1 && !exporting
 
@@ -142,6 +149,7 @@ class EntryDetailViewModel @AssistedInject constructor(
     private val fileStore: SecureFileStore,
     private val exporter: PdfExporter,
     private val copyMaker: ShareCopyMaker,
+    private val downloads: DownloadSaver,
     private val syncScheduler: SyncScheduler,
 ) : ViewModel() {
 
@@ -298,41 +306,79 @@ class EntryDetailViewModel @AssistedInject constructor(
     }
 
     /**
-     * Shares the selected file as a decrypted copy through the FileProvider. With [purpose] non-null the copy is
-     * watermarked (a diagonal "[purpose] · date") and flattened to pixels without file details; null shares the
-     * plain decrypted file.
+     * The decrypted copy of file [index] for sharing or downloading. With [purpose] non-null it is watermarked
+     * (a diagonal "[purpose] · date") and flattened to pixels without file details; null is the plain file.
      */
-    fun shareSelected(purpose: String? = null) = viewModelScope.launch {
-        val loaded = state.value as? DetailUiState.Loaded ?: return@launch
-        val file = loaded.detail.files.getOrNull(selectedIndex.value) ?: return@launch
-        try {
-            val ext = if (file.mimeType == PDF_MIME) "pdf" else file.mimeType.substringAfter('/', "jpg")
-            val title = loaded.detail.summary.entry.title
-            val suffix = if (loaded.detail.files.size > 1) " ${selectedIndex.value + 1}" else ""
-            val baseName = "${safeName(title)}$suffix"
-            val label = purpose?.let { Watermark.label(it, LocalDate.now()) }
-            val (temp, mime) = when {
-                label == null -> fileStore.decryptToTemp(file.id, SecureFileStore.SHARE_DIR, "$baseName.$ext") to file.mimeType
-                file.mimeType == PDF_MIME -> {
-                    val result = exporter.export(baseName, listOf(file), label)
-                    if (result.truncated) {
-                        _events.send(DetailEvent.Message("Only the first ${result.pages} pages were included in the watermarked copy."))
-                    }
-                    result.file to PDF_MIME
+    private suspend fun copyOf(detail: EntryDetail, index: Int, purpose: String?): Pair<File, String> {
+        val file = detail.files[index]
+        val ext = if (file.mimeType == PDF_MIME) "pdf" else file.mimeType.substringAfter('/', "jpg")
+        val suffix = if (detail.files.size > 1) " ${index + 1}" else ""
+        val baseName = "${safeName(detail.summary.entry.title)}$suffix"
+        val label = purpose?.let { Watermark.label(it, LocalDate.now()) }
+        val (temp, mime) = when {
+            label == null -> fileStore.decryptToTemp(file.id, SecureFileStore.SHARE_DIR, "$baseName.$ext") to file.mimeType
+            file.mimeType == PDF_MIME -> {
+                val result = exporter.export(baseName, listOf(file), label)
+                if (result.truncated) {
+                    _events.send(DetailEvent.Message("Only the first ${result.pages} pages were included in the watermarked copy."))
                 }
-                else -> copyMaker.watermarkedImage(file, baseName, label) to "image/jpeg"
+                result.file to PDF_MIME
             }
-            temp.parentFile?.let { shareDirs += it }
-            _events.send(DetailEvent.Share(uriFor(temp), mime))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _events.send(DetailEvent.Message("Could not share this file."))
+            else -> copyMaker.watermarkedImage(file, baseName, label) to "image/jpeg"
+        }
+        temp.parentFile?.let { shareDirs += it }
+        return temp to mime
+    }
+
+    /** Hands a finished copy to the share sheet, or saves it to Downloads/Tijori (share sheet below Android 10). */
+    private suspend fun deliver(file: File, mime: String, download: Boolean) {
+        if (download && downloads.supported) {
+            downloads.save(file, mime)
+        } else {
+            _events.send(DetailEvent.Share(uriFor(file), mime))
         }
     }
 
-    /** Renders every file into one PDF and shares it; reports when the page cap cut it short. */
-    fun exportPdf(purpose: String? = null) = viewModelScope.launch {
+    /** Shares or downloads the selected file; see [copyOf] for [purpose]. */
+    fun shareSelected(purpose: String? = null, download: Boolean = false) = viewModelScope.launch {
+        val loaded = state.value as? DetailUiState.Loaded ?: return@launch
+        val index = clampSelectedIndex(selectedIndex.value, loaded.detail.files.size)
+        if (loaded.detail.files.isEmpty()) return@launch
+        try {
+            val (file, mime) = copyOf(loaded.detail, index, purpose)
+            deliver(file, mime, download)
+            if (download && downloads.supported) _events.send(DetailEvent.Message(SAVED_ONE))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _events.send(DetailEvent.Message(if (download) "Could not download this file." else "Could not share this file."))
+        }
+    }
+
+    /** Downloads every file of the entry as separate copies (Downloads/Tijori). */
+    fun downloadAll(purpose: String?) = viewModelScope.launch {
+        val loaded = state.value as? DetailUiState.Loaded ?: return@launch
+        if (loaded.detail.files.isEmpty() || _exporting.value) return@launch
+        _exporting.value = true
+        try {
+            loaded.detail.files.indices.forEach { i ->
+                val (file, mime) = copyOf(loaded.detail, i, purpose)
+                deliver(file, mime, download = true)
+            }
+            _events.send(DetailEvent.Message(
+                if (downloads.supported) "Saved ${loaded.detail.files.size} files to Downloads/Tijori." else "Choose where to save each file.",
+            ))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _events.send(DetailEvent.Message("Could not download these files."))
+        } finally {
+            _exporting.value = false
+        }
+    }
+
+    /** Renders every file into one PDF and shares or downloads it; reports when the page cap cut it short. */
+    fun exportPdf(purpose: String? = null, download: Boolean = false) = viewModelScope.launch {
         val loaded = state.value as? DetailUiState.Loaded ?: return@launch
         val files = loaded.detail.files
         if (!canExportPdf(files.size, _exporting.value)) return@launch
@@ -344,7 +390,8 @@ class EntryDetailViewModel @AssistedInject constructor(
             if (result.truncated) {
                 _events.send(DetailEvent.Message("Only the first ${result.pages} pages were exported."))
             }
-            _events.send(DetailEvent.Share(uriFor(result.file), PDF_MIME))
+            deliver(result.file, PDF_MIME, download)
+            if (download && downloads.supported) _events.send(DetailEvent.Message(SAVED_ONE))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -386,5 +433,6 @@ class EntryDetailViewModel @AssistedInject constructor(
         const val MAX_IMAGE_SIDE = 2048
         const val IMAGE_CACHE_BYTES = 64 * 1024 * 1024
         const val PDF_MIME = "application/pdf"
+        const val SAVED_ONE = "Saved to Downloads/Tijori."
     }
 }

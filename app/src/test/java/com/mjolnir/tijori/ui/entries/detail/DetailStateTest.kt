@@ -95,4 +95,12 @@ class DetailStateTest {
         assertEquals("Not set", result.first { it.label == "Expiry" }.value)
         assertEquals("Owner, Sam", result.first().description)
     }
+
+    @Test
+    fun downloadOptionsFollowTheFiles() {
+        assertEquals(DownloadOptions(file = true, all = false, asPdf = false), downloadOptions(1, selectedIsPdf = true))
+        assertEquals(DownloadOptions(file = true, all = false, asPdf = true), downloadOptions(1, selectedIsPdf = false))
+        assertEquals(DownloadOptions(file = true, all = true, asPdf = true), downloadOptions(3, selectedIsPdf = false))
+        assertEquals(DownloadOptions(file = false, all = false, asPdf = false), downloadOptions(0, selectedIsPdf = false))
+    }
 }
