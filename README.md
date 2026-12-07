@@ -1,43 +1,58 @@
-# Tijori
+<div align="center">
 
-An Android vault for important documents: licences, citizenship, vehicle papers, insurance, medical and
-financial records. Everything is encrypted on the device, works offline, and can be backed up to your own
-Google Drive with a passphrase only you know.
+# 🔐 Tijori
 
-## Features
+**Your documents, locked in a vault that lives only on your phone.**
 
-**Organise**
-- Categories, people and one level of folders. Home shows cards per category or per person, reorderable;
-  empty cards are hidden. A category can skip the folder step.
-- Entries hold several files (images and PDFs), each with an optional label (Front, Back, Page 2).
-  Gallery view with thumbnails, pinch zoom, compare, rotate and crop.
-- Smart fields per category, for example licence number, blood group and category for a licence, or the
-  certificate number for a citizenship document. Fields are editable per category.
-- Automatic names from a prefix per category or folder, with a `{date}` token. Optional amount with totals,
-  which suits recurring bills such as bike servicing. Monthly folder reminders.
-- Search, a by-person view, pinned documents for quick access.
+Licences, citizenship, vehicle papers, insurance, medical and financial records: scanned, organised,
+read automatically and backed up, all encrypted.
 
-**Read documents**
-- Scan with the on-device document scanner, or import images and PDFs.
-- On-device text reading (ML Kit, English and Devanagari) suggests dates, numbers and field values. You tap
-  to apply each suggestion; nothing is filled in automatically. Nepali (Bikram Sambat) dates are converted to
-  normal dates (BS 2000-2090).
+![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
+![Encryption](https://img.shields.io/badge/Database-SQLCipher-1f6feb)
+![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-**Keep it safe**
-- SQLCipher database with a Keystore-protected key, encrypted files and thumbnails, instant lock, and
-  `FLAG_SECURE` screens.
-- Expiry reminders as local notifications.
-- Share or download a copy with an optional watermark ("who it is for, and why") and file details removed.
-  Downloads go to `Downloads/Tijori` and are not encrypted once they leave the app.
-- Encrypted Drive backup and restore (app data folder, passphrase based).
+</div>
 
-**Look and feel**
-- Dark "luxe vault" theme, follows the system light or dark mode, accent colours and true black.
-  Full-screen viewer with swipe between pages.
+---
 
-## Build
+## ✨ Features
 
-Requirements: Android Studio with a recent JDK, Android SDK platform 37. `minSdk` is 26.
+### 🗂️ Organise your way
+- 📁 **Categories, people and folders.** Home shows cards per category or per person. Reorder them, and
+  empty ones are hidden. A category can skip the folder step.
+- 📄 **Multi-file entries.** Images and PDFs with labels such as *Front*, *Back*, *Page 2*.
+- 🖼️ **Gallery view** with thumbnails, pinch zoom, side-by-side compare, rotate and crop.
+- 🧩 **Smart fields per category.** For example licence number, blood group and category for a licence, or the
+  certificate number for a citizenship document. Editable per category.
+- 🏷️ **Automatic names** from a prefix per category or folder, with a `{date}` token.
+- 💰 **Amounts and totals** for recurring bills such as bike servicing, plus monthly folder reminders.
+- 🔎 **Search**, a **by-person** view and **pinned** documents for one-tap access.
+
+### 📷 Add and read documents
+- 🧾 **Scan** with the on-device document scanner, or **import** images and PDFs.
+- 🔤 **On-device text reading** (English and Devanagari) suggests dates, numbers and field values.
+  You tap to apply each suggestion; nothing is filled in behind your back.
+- 🇳🇵 **Nepali dates.** Bikram Sambat dates (BS 2000–2090) and Nepali digits are converted to normal dates.
+
+### 🛡️ Built to be private
+- 🔒 **Encrypted everywhere:** SQLCipher database with a Keystore-protected key, encrypted files and thumbnails.
+- ⚡ **Instant lock** and blocked screenshots (`FLAG_SECURE`).
+- ⏰ **Expiry reminders** as local notifications, with *expired* and *expiring soon* kept separate.
+- 📤 **Share or download safely:** optional watermark (who it is for, and why) and file details stripped.
+  Downloads go to `Downloads/Tijori`.
+- ☁️ **Encrypted Drive backup and restore** into your own app data folder, protected by a passphrase only you know.
+
+### 🎨 Look and feel
+- 🌗 Dark "luxe vault" theme that follows the system light or dark mode, with accent colours and true black.
+- 👆 Full-screen viewer with real swipe between pages.
+
+---
+
+## 🚀 Getting started
+
+**You need:** Android Studio with a recent JDK and Android SDK platform 37. The app runs on Android 8.0 (API 26) and up.
 
 ```sh
 ./gradlew :app:assembleDebug          # debug APK in app/build/outputs/apk/debug/
@@ -45,52 +60,57 @@ Requirements: Android Studio with a recent JDK, Android SDK platform 37. `minSdk
 ./gradlew :app:lintDebug              # lint
 ```
 
-Install in place on a connected phone, keeping its data:
+Install on a connected phone and keep its data:
 
 ```sh
 adb install -r --user 0 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### Google sign-in (for Drive backup)
+### ☁️ Enable Drive backup (optional)
 
-Backup needs a Google Cloud OAuth setup and the Drive API enabled. Put the web client ID in
-`local.properties`, which is not committed:
+Backup needs a Google Cloud OAuth setup with the Drive API enabled. Put the web client ID in
+`local.properties`, which is never committed:
 
 ```properties
 GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
 ```
 
-Without it the app builds and runs, but sign-in and backup are disabled.
+Without it the app builds and runs, but sign-in and backup are turned off.
 
-## Tech stack
+---
 
-Kotlin, Jetpack Compose with Material 3 and Navigation 3, Hilt, Room with SQLCipher, WorkManager,
-ML Kit (document scanner and text recognition), Google Drive REST for backup.
+## 🧱 Tech stack
 
-## Project layout
+| Area | What it uses |
+|---|---|
+| UI | Kotlin, Jetpack Compose, Material 3, Navigation 3 |
+| Data | Room + SQLCipher, schema exported and migrated per version |
+| DI and work | Hilt, WorkManager |
+| Reading documents | ML Kit document scanner and text recognition (Latin and Devanagari) |
+| Backup | Google Drive REST, encrypted with a passphrase-derived key |
+
+## 🗺️ Project layout
 
 ```
 app/src/main/java/com/mjolnir/tijori/
-  data/       Room database and migrations, repositories, export, OCR, Drive backup
-  domain/     models and pure rules (names, fields, dates, reminders, text parsing)
-  security/   Keystore key, encrypted file store, app lock
-  ui/         screens (home, owner, detail, editor, organize, settings, backup) and theme
-docs/         architecture, backup format and UI notes
+├── data/       Room database and migrations, repositories, export, OCR, Drive backup
+├── domain/     models and pure rules (names, fields, dates, reminders, text parsing)
+├── security/   Keystore key, encrypted file store, app lock
+└── ui/         screens (home, owner, detail, editor, organize, settings, backup) and theme
+docs/           architecture, backup format and UI notes
 ```
 
-The database schema is exported to `app/schemas/` and every version change has a tested migration.
+## 📚 Documentation
 
-## Documentation
+- 🏗️ [Architecture](docs/entries/architecture.md)
+- ☁️ [Backup format](docs/entries/backup.md)
+- 🎨 [UI modernization notes](docs/ui-modernization/)
 
-- [Architecture](docs/entries/architecture.md)
-- [Backup format](docs/entries/backup.md)
-- [UI modernization notes](docs/ui-modernization/)
+## 🔏 Privacy
 
-## Privacy
-
-No analytics or tracking. Text reading runs on the device, and recognised text is never stored or logged.
+No analytics and no tracking. Text reading runs on the device, and recognised text is never stored or logged.
 Drive backup is optional and encrypted before it leaves the phone.
 
-## Status
+## 📌 Status
 
-Personal project under active development. No licence has been chosen yet, so all rights are reserved.
+A personal project under active development. No licence has been chosen yet, so all rights are reserved.
