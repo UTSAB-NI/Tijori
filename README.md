@@ -21,7 +21,7 @@ read automatically and backed up, all encrypted.
 
 Tijori is not on the Play Store, so install it from the APK:
 
-1. Open the **[latest release](https://github.com/UTSAB-NI/Tijori/releases/latest)** on your phone and download `app-release.apk`.
+1. Open the **[latest release](https://github.com/UTSAB-NI/Tijori/releases/latest)** on your phone and download `Tijori_v1.apk`.
 2. Open the file. Android will ask you to allow installs from your browser or file manager; allow it for this install.
 3. Open Tijori and set a PIN.
 
