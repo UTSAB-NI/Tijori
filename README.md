@@ -17,6 +17,21 @@ read automatically and backed up, all encrypted.
 
 ---
 
+## 📥 Download
+
+Tijori is not on the Play Store, so install it from the APK:
+
+1. Open the **[latest release](https://github.com/UTSAB-NI/Tijori/releases/latest)** on your phone and download `app-release.apk`.
+2. Open the file. Android will ask you to allow installs from your browser or file manager; allow it for this install.
+3. Open Tijori and set a PIN.
+
+**Drive backup:** when you sign in with Google for the first time you may see *"Google hasn't verified this app"*.
+That is expected for an app outside the Play Store. Tap **Advanced → Go to Tijori**. The app only asks for its own
+hidden app data folder in your Drive and cannot see your other files. Backups are encrypted with a passphrase
+that only you know, so keep it safe: if you lose it, the backup cannot be restored.
+
+---
+
 ## ✨ Features
 
 ### 🗂️ Organise your way
