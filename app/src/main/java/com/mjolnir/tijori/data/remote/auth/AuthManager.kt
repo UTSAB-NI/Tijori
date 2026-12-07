@@ -1,6 +1,7 @@
 package com.mjolnir.tijori.data.remote.auth
 
 import android.content.Context
+import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -75,12 +76,17 @@ class AuthManager @Inject constructor(
                 SignInResult.Failure("Unexpected credential type")
             }
         } catch (e: GetCredentialCancellationException) {
+            // Also what Credential Manager reports when the sheet is dismissed by a bad OAuth setup.
+            Log.w(TAG, "sign-in cancelled: ${e.type}")
             SignInResult.Cancelled
         } catch (e: NoCredentialException) {
+            Log.w(TAG, "sign-in no credential: ${e.type}")
             SignInResult.Failure("No Google account found on this device. Add one in Settings.")
         } catch (e: GetCredentialException) {
-            SignInResult.Failure(e.message ?: "Sign-in failed")
+            Log.w(TAG, "sign-in failed: ${e.type}")
+            SignInResult.Failure("Sign-in failed (${e.type.substringAfterLast('.')}): ${e.message ?: "no details"}")
         } catch (e: GoogleIdTokenParsingException) {
+            Log.w(TAG, "sign-in token parsing failed")
             SignInResult.Failure("Could not read Google's response")
         }
     }
@@ -104,6 +110,7 @@ class AuthManager @Inject constructor(
         Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also { SecureRandom().nextBytes(it) })
 
     private companion object {
+        const val TAG = "AuthManager"
         const val KEY_EMAIL = "email"
         const val KEY_NAME = "name"
         const val KEY_INTRO = "intro_seen"

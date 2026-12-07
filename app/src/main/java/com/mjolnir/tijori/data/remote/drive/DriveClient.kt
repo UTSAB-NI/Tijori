@@ -1,5 +1,6 @@
 package com.mjolnir.tijori.data.remote.drive
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -8,6 +9,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -102,15 +106,25 @@ class DriveClient @Inject constructor(
         withContext(Dispatchers.IO) {
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw DriveException(response.code, "Drive error ${response.code}")
+                    val reason = errorReason(response)
+                    Log.w(TAG, "Drive HTTP ${response.code} reason=$reason")
+                    throw DriveException(response.code, "Drive error ${response.code}", reason)
                 }
                 handle(response)
             }
         }
 
+    /** Google's error JSON carries `error.errors[0].reason` or `error.status`; it has no user data. */
+    private fun errorReason(response: Response): String? = runCatching {
+        val root = json.parseToJsonElement(response.body.string()).jsonObject["error"]?.jsonObject
+        val first = root?.get("errors")?.jsonArray?.firstOrNull()?.jsonObject?.get("reason")?.jsonPrimitive?.content
+        first ?: root?.get("status")?.jsonPrimitive?.content
+    }.getOrNull()
+
     private fun Request.Builder.auth(token: String) = header("Authorization", "Bearer $token")
 
     private companion object {
+        const val TAG = "DriveClient"
         const val API = "https://www.googleapis.com/drive/v3"
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
         val JSON_MEDIA = "application/json; charset=UTF-8".toMediaType()

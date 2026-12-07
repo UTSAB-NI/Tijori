@@ -2,23 +2,17 @@ package com.mjolnir.tijori.ui.lock
 
 import android.app.ActivityManager
 import android.content.Context
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,19 +25,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mjolnir.tijori.security.PinStore
+import com.mjolnir.tijori.ui.components.ConfirmDialog
+import com.mjolnir.tijori.ui.components.DialogTone
+import com.mjolnir.tijori.ui.components.PinPad
+import com.mjolnir.tijori.ui.components.formatWait
+import com.mjolnir.tijori.ui.motion.TijoriMotion
+import com.mjolnir.tijori.ui.theme.TijoriTheme
 
 @Composable
 fun LockScreen(viewModel: LockViewModel = hiltViewModel()) {
@@ -51,6 +42,11 @@ fun LockScreen(viewModel: LockViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val activity = context.findFragmentActivity()
     var showForgotDialog by remember { mutableStateOf(false) }
+    val spacing = TijoriTheme.spacing
+
+    // Stable lambdas so the keypad does not recompose when only the digit count changes.
+    val onDigit = remember(viewModel) { { digit: Int -> viewModel.onDigit(digit) } }
+    val onBackspace = remember(viewModel) { { viewModel.onBackspace() } }
 
     // Offer fingerprint immediately when the lock screen appears.
     LaunchedEffect(state.biometricAvailable, state.mode) {
@@ -63,44 +59,45 @@ fun LockScreen(viewModel: LockViewModel = hiltViewModel()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(spacing.xl),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text("तिजोरी", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(24.dp))
-            Text(
-                when (state.mode) {
-                    LockMode.SETUP_NEW -> "Create a 6-digit PIN"
-                    LockMode.SETUP_CONFIRM -> "Confirm your PIN"
-                    LockMode.ENTER -> "Enter your PIN"
-                },
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Spacer(Modifier.height(16.dp))
-            PinDots(filled = state.enteredCount, shakeTrigger = state.errorTick)
-            Spacer(Modifier.height(12.dp))
-
-            // Reserve the line so the keypad doesn't jump when a message appears.
-            val info = when {
-                state.lockoutSeconds > 0 -> "Too many attempts. Try again in ${formatWait(state.lockoutSeconds)}"
-                else -> state.message ?: " "
+            Spacer(Modifier.height(spacing.xl))
+            AnimatedContent(
+                targetState = state.mode,
+                transitionSpec = { TijoriMotion.fadeThrough() },
+                label = "lock-prompt",
+            ) { mode ->
+                Text(
+                    when (mode) {
+                        LockMode.SETUP_NEW -> "Create a 6-digit PIN"
+                        LockMode.SETUP_CONFIRM -> "Confirm your PIN"
+                        LockMode.ENTER -> "Enter your PIN"
+                    },
+                    style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                )
             }
-            Text(
-                info,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (state.message != null || state.lockoutSeconds > 0) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.height(40.dp),
-            )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(spacing.lg))
 
-            Keypad(
+            PinPad(
+                filledCount = state.enteredCount,
                 enabled = !state.busy && state.lockoutSeconds == 0L,
-                onDigit = viewModel::onDigit,
-                onBackspace = viewModel::onBackspace,
+                onDigit = onDigit,
+                onBackspace = onBackspace,
+                errorTick = state.errorTick,
+                statusContent = {
+                    val info = when {
+                        state.lockoutSeconds > 0 ->
+                            "Too many attempts. Try again in ${formatWait(state.lockoutSeconds)}"
+                        else -> state.message
+                    }
+                    StatusLine(info)
+                },
             )
 
             if (state.biometricAvailable && activity != null && state.mode == LockMode.ENTER) {
@@ -125,81 +122,42 @@ fun LockScreen(viewModel: LockViewModel = hiltViewModel()) {
     }
 }
 
+/**
+ * Error or lockout message. The line has a fixed height so the keypad never jumps when a
+ * message appears; a changing countdown updates in place and only appear/disappear fades.
+ */
 @Composable
-internal fun PinDots(filled: Int, shakeTrigger: Int = 0) {
-    val offset = remember { Animatable(0f) }
-    val haptics = LocalHapticFeedback.current
-    LaunchedEffect(shakeTrigger) {
-        if (shakeTrigger > 0) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            // wiggle left-right, settling back to centre
-            for (target in listOf(-14f, 14f, -10f, 10f, -5f, 0f)) {
-                offset.animateTo(target, tween(45))
-            }
-        }
-    }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier
-            .offset { IntOffset(offset.value.dp.roundToPx(), 0) }
-            .semantics { contentDescription = "$filled of ${PinStore.PIN_LENGTH} digits entered" },
-    ) {
-        repeat(PinStore.PIN_LENGTH) { i ->
-            Box(
-                Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (i < filled) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outlineVariant,
-                    ),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun Keypad(enabled: Boolean, onDigit: (Int) -> Unit, onBackspace: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9)).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                row.forEach { d -> Key("$d", enabled) { onDigit(d) } }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Spacer(Modifier.size(KEY_SIZE))
-            Key("0", enabled) { onDigit(0) }
-            Key("⌫", enabled, description = "Delete") { onBackspace() }
-        }
-    }
-}
-
-private val KEY_SIZE = 76.dp
-
-@Composable
-private fun Key(label: String, enabled: Boolean, description: String = label, onClick: () -> Unit) {
+private fun StatusLine(message: String?, modifier: Modifier = Modifier) {
+    val spacing = TijoriTheme.spacing
     Box(
-        modifier = Modifier
-            .size(KEY_SIZE)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(enabled = enabled, onClick = onClick)
-            .semantics { contentDescription = description },
+        modifier = modifier
+            .padding(vertical = spacing.md)
+            .height(spacing.xxl + spacing.sm),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.headlineSmall)
+        AnimatedContent(
+            targetState = message,
+            transitionSpec = { TijoriMotion.fadeThrough() },
+            contentKey = { it != null },
+            label = "lock-status",
+        ) { text ->
+            if (text != null) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
-
-internal fun formatWait(seconds: Long): String =
-    if (seconds >= 60) "${seconds / 60}m ${seconds % 60}s" else "${seconds}s"
 
 /** There is deliberately no PIN recovery: the only way back in is to erase this phone's copy. */
 @Composable
 private fun ForgotPinDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Erase and start over?") },
+    ConfirmDialog(
+        title = "Erase and start over?",
         text = {
             Text(
                 "There is no way to recover a forgotten PIN. You can erase Tijori on this phone " +
@@ -208,7 +166,9 @@ private fun ForgotPinDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
                     "with your backup passphrase.",
             )
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Erase everything", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmLabel = "Erase everything",
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        tone = DialogTone.Destructive,
     )
 }
